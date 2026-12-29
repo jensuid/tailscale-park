@@ -66,6 +66,7 @@
   .themebtn{display:flex;align-items:center;justify-content:center;flex:none;font:inherit;font-size:15px;line-height:1;color:var(--muted);background:var(--card2);border:1px solid var(--line2);border-radius:9px;padding:7px 9px;cursor:pointer;transition:all .16s ease}
   .themebtn:hover{color:var(--text);background:var(--hover-bg);border-color:var(--hover-line)}
   .themebtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .themebtn[hidden]{display:none}
   /* ---------- pencarian ---------- */
   .searchbox{position:fixed;inset:0;z-index:90;background:rgba(var(--bg-rgb),.78);display:flex;justify-content:center;align-items:flex-start;padding:11vh 16px 24px}
   .searchbox[hidden]{display:none}
@@ -87,7 +88,7 @@
   .hit{animation:hit 1.6s ease-out 1}
   @keyframes hit{0%,45%{background:rgba(var(--accent-rgb),.16)}100%{background:transparent}}
   @media (max-width:720px){ .searchbox{padding:8px 10px} .search-panel{border-radius:13px} .search-list{max-height:62vh} }
-  /* ---------- daftar isi ---------- */
+  /* ---------- daftar isi: drawer kanan ---------- */
   .tocbtn{margin-left:auto;display:flex;align-items:center;gap:8px;font:inherit;font-size:12.5px;line-height:1;color:var(--muted);background:var(--card2);border:1px solid var(--line2);border-radius:9px;padding:8px 11px;cursor:pointer;transition:all .16s ease}
   .tocbtn:hover{color:var(--text);background:var(--hover-bg);border-color:var(--hover-line)}
   .tocbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -95,14 +96,20 @@
   .tocbtn-n{font-variant-numeric:tabular-nums;font-size:11px;letter-spacing:.06em;color:var(--accent);opacity:.85}
   .tocbtn-n:not(:empty)::before{content:"·";margin-right:6px;color:var(--muted);opacity:.6}
   .tocbtn[aria-expanded="true"]{color:var(--accent);border-color:rgba(var(--accent-rgb),.5);background:rgba(var(--accent-rgb),.1)}
-  .tocpanel{position:fixed;top:64px;left:50%;transform:translateX(-50%);width:calc(100% - 32px);max-width:1020px;z-index:85;background:var(--card);border:1px solid var(--line2);border-radius:16px;box-shadow:0 26px 60px rgba(0,0,0,.34);padding:10px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;counter-reset:toc;animation:tocIn .16s ease-out}
+  .tocscrim{position:fixed;inset:0;z-index:88;background:rgba(var(--bg-rgb),.62);backdrop-filter:blur(2px);animation:scrimIn .2s ease-out}
+  .tocscrim[hidden]{display:none}
+  @keyframes scrimIn{from{opacity:0}to{opacity:1}}
+  .tocpanel{position:fixed;top:0;right:0;bottom:0;width:min(340px,88vw);z-index:92;display:flex;flex-direction:column;gap:1px;padding:0 0 22px;overflow-y:auto;background:var(--card);border-left:1px solid var(--line2);box-shadow:-26px 0 70px rgba(0,0,0,.4);counter-reset:toc;transform:translateX(104%);visibility:hidden;transition:transform .24s cubic-bezier(.22,.8,.28,1),visibility .24s linear}
   .tocpanel[hidden]{display:none}
-  .tocpanel a{position:relative;display:flex;gap:11px;align-items:baseline;padding:10px 12px;border-radius:10px;color:var(--muted);font-size:13px;line-height:1.25;border:1px solid transparent}
+  .tocpanel.open{transform:translateX(0);visibility:visible}
+  .tocpanel-h{margin:0;padding:20px 18px 14px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--line);display:flex;align-items:baseline;justify-content:space-between}
+  .tocpanel-h span{font-size:10.5px;letter-spacing:.08em;color:var(--accent);opacity:.8}
+  .tocpanel a{position:relative;display:flex;gap:12px;align-items:baseline;margin:1px 8px;padding:12px 12px;border-radius:10px;color:var(--muted);font-size:14px;line-height:1.2;border:1px solid transparent}
+  .tocpanel a:first-of-type{margin-top:8px}
   .tocpanel a::before{counter-increment:toc;content:counter(toc,decimal-leading-zero);font-size:10.5px;letter-spacing:.09em;color:var(--accent);opacity:.72;flex:none}
-  .tocpanel a:hover{color:var(--text);background:rgba(var(--fg-rgb),.05);text-decoration:none}
-  .tocpanel a.active{color:var(--accent);background:rgba(var(--accent-rgb),.1);border-color:rgba(var(--accent-rgb),.3)}
-  @keyframes tocIn{from{opacity:0;transform:translateX(-50%) translateY(-8px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
-  @media (prefers-reduced-motion:reduce){.tocpanel{animation:none}}
+  .tocpanel a:hover{color:var(--text);background:rgba(var(--fg-rgb),.06);text-decoration:none}
+  .tocpanel a.active{color:var(--accent);background:rgba(var(--accent-rgb),.11);border-color:rgba(var(--accent-rgb),.32)}
+  .tocpanel a:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 
   /* ---------- hero ---------- */
   .hero{padding:72px 24px 48px}
@@ -215,8 +222,8 @@
     section{padding:40px 0}
     .topbar-in{height:54px;gap:10px}
     .themebtn{padding:6px 7px}
-    .tocpanel{top:56px;grid-template-columns:repeat(2,minmax(0,1fr));padding:8px}
-    .tocpanel a{padding:9px 10px;font-size:12.5px;gap:9px}
+    .tocpanel{width:min(320px,86vw)}
+    .tocpanel a{font-size:13.5px;padding:11px 11px}
     .tocbtn-lbl{display:none}
     /* diagram tetap terbaca: scroll horizontal daripada teks menyusut jadi 4px */
     .sim-body{overflow-x:auto;-webkit-overflow-scrolling:touch}
@@ -244,10 +251,13 @@
     <div class="brand">tailscale<span>/</span>belajar</div>
     <button class="tocbtn" id="tocBtn" type="button" aria-expanded="false" aria-controls="toc"><span class="tocbtn-ico" aria-hidden="true">≡</span><span class="tocbtn-lbl">Daftar isi</span><span class="tocbtn-n" id="tocCur" aria-hidden="true"></span></button>
     <button class="themebtn" id="searchBtn" type="button" aria-label="Cari topik (tekan garis miring)" title="Cari topik (/)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4.2-4.2"/></svg></button>
+    <button class="themebtn" id="motionBtn" type="button" aria-pressed="false" aria-label="Matikan animasi paket" hidden>▶</button>
     <button class="themebtn" id="themeBtn" type="button" aria-label="Ganti ke tema terang">☀︎</button>
   </div>
 </header>
+<div class="tocscrim" id="tocScrim" hidden></div>
 <nav class="tocpanel" id="toc" aria-label="Daftar bagian" hidden>
+  <p class="tocpanel-h">Daftar isi <span>14 bagian</span></p>
       <a href="#masalah">Masalah</a>
       <a href="#konsep">Konsep</a>
       <a href="#alur">Alur</a>
@@ -1137,10 +1147,44 @@ $ ls -lt ~/Downloads | head -1
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 
-  /* animasi SVG (SMIL) tidak ikut mati oleh aturan CSS prefers-reduced-motion */
-  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    $$(".sim svg").forEach(function (s) { if (s.pauseAnimations) s.pauseAnimations(); });
-  }
+  /* Animasi paket (SMIL) tidak ikut aturan CSS prefers-reduced-motion.
+     Kalau gerak dimatikan, bulatan tidak dibiarkan menumpuk di (0,0):
+     dia diletakkan di titik awal jalurnya, lalu bisa dinyalakan lagi. */
+  var MOTION = (function () {
+    var svgs = $$(".sim svg"), btn = $("#motionBtn"), on = true;
+    function apply() {
+      svgs.forEach(function (svg) {
+        if (!svg.pauseAnimations) return;
+        if (on) {
+          svg.unpauseAnimations();
+        } else {
+          try { svg.setCurrentTime(0); } catch (e) {}
+          svg.pauseAnimations();
+        }
+      });
+      if (btn) {
+        btn.setAttribute("aria-pressed", on ? "false" : "true");
+        btn.textContent = on ? "\u25B6" : "\u23F8";
+        btn.setAttribute("aria-label", on ? "Matikan animasi paket" : "Nyalakan animasi paket");
+        btn.setAttribute("title", on ? "Animasi paket: nyala" : "Animasi paket: mati \u2014 klik untuk menyalakan");
+      }
+    }
+    var reduce = false;
+    try { reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) {}
+    var stored = null;
+    try { stored = localStorage.getItem("ts-motion"); } catch (e) {}
+    on = stored ? stored === "on" : !reduce;
+    if (btn) {
+      btn.hidden = !reduce && stored === null;
+      btn.addEventListener("click", function () {
+        on = !on;
+        try { localStorage.setItem("ts-motion", on ? "on" : "off"); } catch (e) {}
+        apply();
+      });
+    }
+    apply();
+    return { apply: apply };
+  })();
 
   /* ---------- 1. topologi ---------- */
   var TOPO = {
@@ -1806,24 +1850,52 @@ $ ls -lt ~/Downloads | head -1
     });
   })();
 
-  /* ---------- panel daftar isi ---------- */
+  /* ---------- drawer daftar isi ---------- */
   (function () {
-    var btn = $("#tocBtn"), panel = $("#toc");
+    var btn = $("#tocBtn"), panel = $("#toc"), scrim = $("#tocScrim");
     if (!btn || !panel) return;
-    function open() { panel.hidden = false; btn.setAttribute("aria-expanded", "true"); }
-    function close() { panel.hidden = true; btn.setAttribute("aria-expanded", "false"); }
-    btn.addEventListener("click", function () { if (panel.hidden) open(); else close(); });
+    var timer = null, focusTimer = null, ANIM = 240;
+    try { if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) ANIM = 0; } catch (e) {}
+
+    function open() {
+      clearTimeout(timer);
+      scrim.hidden = false;
+      panel.hidden = false;
+      document.body.style.overflow = "hidden";
+      btn.setAttribute("aria-expanded", "true");
+      requestAnimationFrame(function () { panel.classList.add("open"); });
+      var first = $("a.active", panel) || $("a", panel);
+      clearTimeout(focusTimer);
+      if (first) focusTimer = setTimeout(function () {
+        if (panel.classList.contains("open")) first.focus({ preventScroll: true });
+      }, ANIM + 30);
+    }
+    function close(restore) {
+      panel.classList.remove("open");
+      btn.setAttribute("aria-expanded", "false");
+      document.body.style.overflow = "";
+      clearTimeout(timer); clearTimeout(focusTimer);
+      timer = setTimeout(function () {
+        panel.hidden = true;
+        scrim.hidden = true;
+      }, ANIM);
+      if (restore !== false) btn.focus({ preventScroll: true });
+    }
+    btn.addEventListener("click", function () { panel.hidden || !panel.classList.contains("open") ? open() : close(); });
     panel.addEventListener("click", function (e) {
       var a = e.target.closest ? e.target.closest("a") : null;
-      if (a) close();
+      if (a) close(false);
     });
-    document.addEventListener("click", function (e) {
-      if (panel.hidden) return;
-      if (e.target.closest && (e.target.closest("#toc") || e.target.closest("#tocBtn"))) return;
-      close();
-    });
+    if (scrim) scrim.addEventListener("click", function () { close(); });
     document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && !panel.hidden) close();
+      if (e.key === "Escape" && panel.classList.contains("open")) close();
+      if (e.key === "Tab" && panel.classList.contains("open")) {
+        var f = $$("a", panel);
+        if (!f.length) return;
+        var first = f[0], last = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
     });
   })();
 
