@@ -1159,7 +1159,8 @@ $ ls -lt ~/Downloads | head -1
         if (running(svg)) {
           svg.unpauseAnimations();
         } else {
-          if (!on) { try { svg.setCurrentTime(0); } catch (e) {} }
+          /* keluar layar, tab disembunyikan, atau gerak dimatikan: mulai lagi dari awal */
+          try { svg.setCurrentTime(0); } catch (e) {}
           svg.pauseAnimations();
         }
       });
@@ -1171,7 +1172,7 @@ $ ls -lt ~/Downloads | head -1
       }
     }
     /* Animasi hanya jalan untuk simulasi yang sedang terlihat di layar.
-       Tab yang tidak aktif atau bagian jauh di luar layar ikut berhenti. */
+       Begitu keluar layar (atau tab disembunyikan) animasinya direset ke awal. */
     if ("IntersectionObserver" in window) {
       io = new IntersectionObserver(function (entries) {
         var changed = false;
