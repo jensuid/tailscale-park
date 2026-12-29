@@ -1152,16 +1152,36 @@ $ ls -lt ~/Downloads | head -1
      dia diletakkan di titik awal jalurnya, lalu bisa dinyalakan lagi. */
   var MOTION = (function () {
     var svgs = $$(".sim svg"), btn = $("#motionBtn"), on = true, inView = [], io = null;
+    var RESET_DELAY = 2000, resetTimers = new Map();
     function running(svg) { return on && !document.hidden && inView.indexOf(svg) > -1; }
+    function cancelReset(svg) {
+      var t = resetTimers.get(svg);
+      if (t) { clearTimeout(t); resetTimers.delete(svg); }
+    }
     function apply() {
       svgs.forEach(function (svg) {
         if (!svg.pauseAnimations) return;
         if (running(svg)) {
+          cancelReset(svg);
           svg.unpauseAnimations();
-        } else {
-          /* keluar layar, tab disembunyikan, atau gerak dimatikan: mulai lagi dari awal */
+        } else if (!on) {
+          /* gerak dimatikan manual: langsung mulai lagi dari awal */
+          cancelReset(svg);
           try { svg.setCurrentTime(0); } catch (e) {}
           svg.pauseAnimations();
+        } else {
+          /* keluar layar atau tab disembunyikan: berhenti dulu, lalu reset
+             setelah 2 detik - kalau cepat kembali, animasinya lanjut saja. */
+          svg.pauseAnimations();
+          if (!resetTimers.has(svg)) {
+            resetTimers.set(svg, setTimeout(function () {
+              resetTimers.delete(svg);
+              if (!running(svg)) {
+                try { svg.setCurrentTime(0); } catch (e) {}
+                svg.pauseAnimations();
+              }
+            }, RESET_DELAY));
+          }
         }
       });
       if (btn) {
@@ -1172,7 +1192,8 @@ $ ls -lt ~/Downloads | head -1
       }
     }
     /* Animasi hanya jalan untuk simulasi yang sedang terlihat di layar.
-       Begitu keluar layar (atau tab disembunyikan) animasinya direset ke awal. */
+       Keluar layar / tab disembunyikan -> berhenti; kalau 2 detik tidak
+       kembali, animasinya direset ke awal. */
     if ("IntersectionObserver" in window) {
       io = new IntersectionObserver(function (entries) {
         var changed = false;
