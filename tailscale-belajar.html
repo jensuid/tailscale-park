@@ -251,7 +251,7 @@
     <div class="brand">tailscale<span>/</span>belajar</div>
     <button class="tocbtn" id="tocBtn" type="button" aria-expanded="false" aria-controls="toc"><span class="tocbtn-ico" aria-hidden="true">≡</span><span class="tocbtn-lbl">Daftar isi</span><span class="tocbtn-n" id="tocCur" aria-hidden="true"></span></button>
     <button class="themebtn" id="searchBtn" type="button" aria-label="Cari topik (tekan garis miring)" title="Cari topik (/)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4.2-4.2"/></svg></button>
-    <button class="themebtn" id="motionBtn" type="button" aria-pressed="false" aria-label="Matikan animasi paket" hidden>▶</button>
+    <button class="themebtn" id="motionBtn" type="button" aria-label="Jeda animasi paket" hidden>⏸</button>
     <button class="themebtn" id="themeBtn" type="button" aria-label="Ganti ke tema terang">☀︎</button>
   </div>
 </header>
@@ -1185,10 +1185,10 @@ $ ls -lt ~/Downloads | head -1
         }
       });
       if (btn) {
-        btn.setAttribute("aria-pressed", on ? "false" : "true");
-        btn.textContent = on ? "\u25B6" : "\u23F8";
-        btn.setAttribute("aria-label", on ? "Matikan animasi paket" : "Nyalakan animasi paket");
-        btn.setAttribute("title", on ? "Animasi paket: nyala" : "Animasi paket: mati \u2014 klik untuk menyalakan");
+        /* ikon = aksi yang akan dilakukan: sedang play -> tampil pause, sedang pause -> tampil play */
+        btn.textContent = on ? "\u23F8" : "\u25B6";
+        btn.setAttribute("aria-label", on ? "Jeda animasi paket" : "Mainkan animasi paket");
+        btn.setAttribute("title", on ? "Jeda animasi paket" : "Mainkan animasi paket");
       }
     }
     /* Animasi hanya jalan untuk simulasi yang sedang terlihat di layar.
