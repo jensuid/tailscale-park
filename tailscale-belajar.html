@@ -63,9 +63,31 @@
   .topbar-in{display:flex;align-items:center;gap:18px;height:60px}
   .brand{font-weight:700;letter-spacing:-.02em;white-space:nowrap}
   .brand span{color:var(--accent);padding:0 2px}
-  .themebtn{margin-left:auto;flex:none;font:inherit;font-size:15px;line-height:1;color:var(--muted);background:var(--card2);border:1px solid var(--line2);border-radius:9px;padding:7px 9px;cursor:pointer;transition:all .16s ease}
+  .themebtn{display:flex;align-items:center;justify-content:center;flex:none;font:inherit;font-size:15px;line-height:1;color:var(--muted);background:var(--card2);border:1px solid var(--line2);border-radius:9px;padding:7px 9px;cursor:pointer;transition:all .16s ease}
+  .themebtn:first-of-type{margin-left:auto}
   .themebtn:hover{color:var(--text);background:var(--hover-bg);border-color:var(--hover-line)}
   .themebtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  /* ---------- pencarian ---------- */
+  .searchbox{position:fixed;inset:0;z-index:90;background:rgba(var(--bg-rgb),.78);display:flex;justify-content:center;align-items:flex-start;padding:11vh 16px 24px}
+  .searchbox[hidden]{display:none}
+  .search-panel{width:100%;max-width:640px;background:var(--card);border:1px solid var(--line2);border-radius:16px;box-shadow:0 24px 60px rgba(0,0,0,.38);overflow:hidden}
+  .search-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line)}
+  .search-ico{display:flex;color:var(--muted)}
+  #searchInput{flex:1;min-width:0;font:inherit;font-size:15px;color:var(--text);background:transparent;border:0;padding:4px 0;outline:none}
+  #searchInput::placeholder{color:var(--muted)}
+  .search-close{font:inherit;font-size:11px;letter-spacing:.04em;color:var(--muted);background:var(--card2);border:1px solid var(--line2);border-radius:8px;padding:5px 8px;cursor:pointer}
+  .search-close:hover{color:var(--text);background:var(--hover-bg)}
+  .search-list{list-style:none;margin:0;padding:6px;max-height:min(56vh,420px);overflow-y:auto}
+  .search-list[hidden]{display:none}
+  .search-item{display:block;width:100%;text-align:left;font:inherit;color:var(--text);background:transparent;border:1px solid transparent;border-radius:10px;padding:9px 11px;cursor:pointer}
+  .search-item[aria-selected="true"],.search-item:hover{background:var(--quiz-hover);border-color:var(--line2)}
+  .search-item .si-where{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin-bottom:3px}
+  .search-item .si-text{display:block;font-size:13.5px;line-height:1.45;color:var(--muted)}
+  .search-item mark{background:rgba(var(--accent-rgb),.22);color:var(--text);padding:0 1px;border-radius:3px}
+  .search-hint{margin:0;padding:11px 14px 13px;font-size:12.5px;color:var(--muted);border-top:1px solid var(--line)}
+  .hit{animation:hit 1.6s ease-out 1}
+  @keyframes hit{0%,45%{background:rgba(var(--accent-rgb),.16)}100%{background:transparent}}
+  @media (max-width:720px){ .searchbox{padding:8px 10px} .search-panel{border-radius:13px} .search-list{max-height:62vh} }
   nav.toc{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;font-size:13px;mask-image:linear-gradient(90deg,#000 92%,transparent)}
   nav.toc::-webkit-scrollbar{display:none}
   nav.toc a{color:var(--muted);padding:6px 10px;border-radius:8px;white-space:nowrap}
@@ -181,7 +203,8 @@
   @media (max-width:720px){
     .hero{padding:44px 24px 32px}
     section{padding:40px 0}
-    .topbar-in{height:54px}
+    .topbar-in{height:54px;gap:10px}
+    .themebtn{padding:6px 7px}
     nav.toc{font-size:12px;mask-image:linear-gradient(90deg,#000 88%,transparent)}
     /* diagram tetap terbaca: scroll horizontal daripada teks menyusut jadi 4px */
     .sim-body{overflow-x:auto;-webkit-overflow-scrolling:touch}
@@ -223,9 +246,22 @@
       <a href="#perintah">Perintah</a>
       <a href="#kuis">Kuis</a>
     </nav>
+    <button class="themebtn" id="searchBtn" type="button" aria-label="Cari topik (tekan garis miring)" title="Cari topik (/)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4.2-4.2"/></svg></button>
     <button class="themebtn" id="themeBtn" type="button" aria-label="Ganti ke tema terang">☀︎</button>
   </div>
 </header>
+<div class="searchbox" id="searchBox" hidden>
+  <div class="search-panel" role="dialog" aria-modal="true" aria-label="Cari topik di modul ini">
+    <div class="search-head">
+      <span class="search-ico" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4.2-4.2"/></svg></span>
+      <input id="searchInput" type="search" autocomplete="off" spellcheck="false" placeholder="Cari topik — misal: taildrop, derp, acl" aria-label="Kata kunci pencarian" aria-controls="searchList">
+      <button class="search-close" id="searchClose" type="button" aria-label="Tutup pencarian">Esc</button>
+    </div>
+    <ul class="search-list" id="searchList" aria-label="Hasil pencarian" hidden></ul>
+    <p class="search-hint" id="searchHint" role="status" aria-live="polite">Ketik satu kata untuk mulai. Panah atas/bawah untuk memilih, Enter untuk membuka.</p>
+  </div>
+</div>
+
 
 <main>
   <div class="wrap hero">
@@ -502,6 +538,23 @@
         <li><strong>Ke DERP — NaCl box.</strong> Koneksi perangkat ke server DERP diautentikasi, jadi DERP tahu <em>perangkat mana</em> yang bicara, tapi isi paketnya tetap kotak tertutup bagi dia.</li>
         <li><strong>Kunci privat tidak pernah dikirim.</strong> Coordination service hanya membagikan kunci <em>publik</em> antar perangkat. Karena itu Tailscale tidak bisa mendekripsi trafikmu, bahkan kalau mau.</li>
       </ul>
+      <h3>Singkat soal WireGuard</h3>
+      <p class="sub">Semua lapisan di atas berdiri di atas satu protokol: <strong>WireGuard</strong>. Lima hal ini cukup untuk paham kenapa dia yang dipilih Tailscale.</p>
+      <div class="grid g2">
+        <div class="card"><h3>Apa itu</h3><p>Protokol VPN open source dari Jason A. Donenfeld (2016), sudah masuk kernel Linux sejak 5.6. Dia bukan aplikasi jadi — hanya lapisan terowongan terenkripsi yang sangat kecil.</p></div>
+        <div class="card"><h3>Bagian dalamnya</h3><p>Handshake <code>Noise IK</code> dengan Curve25519, isi paket ChaCha20-Poly1305, hashing BLAKE2s. Semua primitif modern, tidak ada pilihan algoritma yang bisa dikonfigurasi salah.</p></div>
+        <div class="card"><h3>Kenapa dianggap ringan</h3><p>Kode intinya ribuan baris, bukan ratusan ribu seperti tumpukan IPsec/OpenVPN. Tanpa tahap negosiasi algoritma, tidak ada celah kelas <em>downgrade</em> yang jadi langganan VPN lama.</p></div>
+        <div class="card"><h3>Identitas = kunci publik</h3><p>Seorang peer dikenali dari kunci publiknya, bukan alamat IP. Daftar <em>allowed IPs</em> per peer berfungsi sebagai tabel rute sekaligus aturan "kunci ini boleh membawa sumber IP apa".</p></div>
+        <div class="card"><h3>Yang tidak dia punya</h3><p>Tidak ada manajemen pengguna, penukaran kunci otomatis, NAT traversal, atau relay. Memakai WireGuard polos berarti memasang kunci publik lawan secara manual di tiap perangkat.</p></div>
+        <div class="card accent"><span class="num">→</span><h3>Porsi Tailscale</h3><p>Tailscale = WireGuard + control plane. Yang ditambahkan: membagikan kunci publik, mencari jalur terbaik (STUN/DERP), dan aturan siapa boleh ke siapa. Terowongannya tetap WireGuard apa adanya.</p></div>
+      </div>
+      <ul class="plain">
+        <li><strong>Handshake ulang tiap ±2 menit.</strong> Kunci sesi lama dibuang dan diganti, jadi satu sesi tidak bisa disadap selamanya.</li>
+        <li><strong>Roaming bebas.</strong> Paket terautentikasi dari alamat baru otomatis memindahkan <em>endpoint</em> peer — sebab itu pindah dari Wi-Fi ke seluler biasanya tidak memutus koneksi.</li>
+        <li><strong>UDP saja dan stateless.</strong> Tidak ada TCP di dalam terowongan, jadi tidak kena masalah "TCP di atas TCP" yang membuat koneksi melambat saat ada paket hilang.</li>
+        <li><strong>Kunci privat tidak pernah berpindah.</strong> Ia dibuat di perangkat dan tetap di situ; yang dibagikan hanya kunci publik. Ini yang membuat pernyataan di atas — "Tailscale pun tidak bisa membaca" — masuk akal.</li>
+      </ul>
+
       <p class="sim-note">Yang tetap terlihat oleh operator jaringan: metadata. Siapa berkomunikasi dengan siapa, kapan, berapa banyak, dan seberapa besar paketnya. Enkripsi menyembunyikan isi, bukan pola.</p>
     </div>
   </section>
@@ -795,7 +848,7 @@ tailscale serve --bg --set-path /demo 8771
 
 <span class="c"># hasilnya</span>
 $ tailscale serve status
-https://jensu-macbook.tail6669e9.ts.net (tailnet only)
+https://laptop.tailxxxx.ts.net (tailnet only)
 |-- / proxy http://127.0.0.1:8770
 |-- /demo proxy http://127.0.0.1:8771</pre>
 
@@ -841,18 +894,18 @@ https://jensu-macbook.tail6669e9.ts.net (tailnet only)
       <div class="card" style="margin-top:16px">
         <h3>Contoh nyata dari mesin ini</h3>
         <pre class="cmd">$ tailscale status | grep poco
-100.125.115.64  poco-m4-pro  aji.daryanto@  android  active; direct 192.168.1.35:36840
+100.101.102.103  hp-android  kamu@contoh.com  android  active; direct 192.168.1.50:36840
 
-$ tailscale file cp catatan-taildrop.txt poco-m4-pro:
+$ tailscale file cp catatan-taildrop.txt hp-android:
 <span class="c"># berhasil, tanpa keluaran apa pun — di HP muncul notifikasi</span>
 
-$ tailscale file cp catatan-taildrop.txt poco-m4-pro
+$ tailscale file cp catatan-taildrop.txt hp-android
 final argument to 'tailscale file cp' must end in colon</pre>
         <pre class="cmd">$ tailscale file get ~/Downloads   <span class="c"># macOS + daemon CLI: tarik file yang dikirim dari HP</span>
 $ ls -lt ~/Downloads | head -1
 -rw-r--r--@ 1 jensu  staff  15722896 Dec 29 10:44 VID-20261229-WA0001.mp4</pre>
         <p class="sim-note">Arah sebaliknya: HP bilang "terkirim", tapi di Mac belum ada file apa pun. Di mesin ini Tailscale berjalan sebagai daemon CLI, bukan <em>Tailscale.app</em>, jadi file menunggu di inbox sampai kamu menariknya dengan <code>tailscale file get</code>. Setelah itu baru muncul di Downloads.</p>
-        <p class="sim-note">Perhatikan kata <code>direct</code> di baris status: file tadi dikirim langsung ke 192.168.1.35, bukan lewat relay. Kalau di situ tertulis <code>relay</code>, file tetap sampai, hanya saja jalurnya memutar lewat DERP — dan itu terasa jauh lebih lambat untuk file besar.</p>
+        <p class="sim-note">Perhatikan kata <code>direct</code> di baris status: file tadi dikirim langsung ke 192.168.1.50, bukan lewat relay. Kalau di situ tertulis <code>relay</code>, file tetap sampai, hanya saja jalurnya memutar lewat DERP — dan itu terasa jauh lebih lambat untuk file besar.</p>
       </div>
 
       <div class="card" style="margin-top:16px">
@@ -1459,7 +1512,7 @@ $ ls -lt ~/Downloads | head -1
   /* ---------- 10. cara kirim file ---------- */
   var FILE_CASES = {
     taildrop: {
-      cmd: "tailscale file cp laporan.pdf poco-m4-pro:",
+      cmd: "tailscale file cp laporan.pdf hp-android:",
       note: "Titik dua di akhir wajib — itu yang membedakan nama perangkat dari nama file. Di HP, Taildrop muncul sebagai notifikasi; setelah dibuka, file tersimpan di aplikasi Files. Sisi penerima bisa menarik lewat CLI: sudo tailscale file get . (Linux) atau tailscale file get ~/Downloads."
     },
     rsync: {
@@ -1570,6 +1623,172 @@ $ ls -lt ~/Downloads | head -1
       var next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
       apply(next);
       try { localStorage.setItem("ts-theme", next); } catch (e) {}
+    });
+  })();
+
+  /* ---------- pencarian topik ---------- */
+  (function () {
+    var box = $("#searchBox"), inp = $("#searchInput"), list = $("#searchList"), hint = $("#searchHint"),
+        openBtn = $("#searchBtn"), closeBtn = $("#searchClose");
+    if (!box || !inp || !list) return;
+    var index = null, shown = [], sel = 0, words = [], reduced = false;
+    try { reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) {}
+
+    function esc(t) {
+      return String(t).replace(/[&<>"]/g, function (c) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+      });
+    }
+    function buildIndex() {
+      var out = [];
+      $$("section, .hero").forEach(function (sec) {
+        var num = $(".secnum", sec), h2 = $("h2", sec);
+        var where = (num ? num.textContent.trim() + " \u00b7 " : "") + (h2 ? h2.textContent.trim() : (sec.id || "Pembuka"));
+        var navA = sec.id ? $('nav.toc a[href="#' + sec.id + '"]') : null;
+        var kw = navA ? navA.textContent.trim() : "";
+        if (h2) {
+          out.push({
+            where: where, text: h2.textContent.replace(/\s+/g, " ").trim(), el: h2, tag: "H2",
+            low: (h2.textContent + " " + kw + " " + where).toLowerCase(),
+            wlow: where.toLowerCase()
+          });
+        }
+        $$("h3,p,li,td,dt,dd,pre", sec).forEach(function (el) {
+          var t = (el.textContent || "").replace(/\s+/g, " ").trim();
+          if (t.length < 3) return;
+          out.push({ where: where, text: t, el: el, low: t.toLowerCase(), wlow: "", tag: el.tagName });
+        });
+      });
+      return out;
+    }
+    function snip(text, w) {
+      if (text.length <= 150) return text;
+      var i = text.toLowerCase().indexOf(w);
+      if (i < 0) i = 0;
+      var start = Math.max(0, i - 40);
+      return (start > 0 ? "\u2026" : "") + text.slice(start, start + 150) + "\u2026";
+    }
+    function mark(text, ws) {
+      var h = esc(text);
+      ws.forEach(function (w) {
+        var re = new RegExp("(" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi");
+        h = h.replace(re, "<mark>$1</mark>");
+      });
+      return h;
+    }
+    function run(q) {
+      var query = (q || "").trim().toLowerCase();
+      sel = 0;
+      words = query.split(/\s+/).filter(Boolean);
+      if (query.length < 2) {
+        shown = []; list.hidden = true; list.innerHTML = "";
+        hint.textContent = query.length === 1
+          ? "Terus ketik\u2026"
+          : "Ketik satu kata untuk mulai. Panah atas/bawah untuk memilih, Enter untuk membuka.";
+        return;
+      }
+      if (!index) index = buildIndex();
+      var hits = [];
+      index.forEach(function (it) {
+        for (var i = 0; i < words.length; i++) {
+          if (it.low.indexOf(words[i]) < 0) return;
+        }
+        var score = 0;
+        if (it.low.indexOf(query) > -1) score += 40;
+        if (it.tag === "H2") score += 60;
+        if (it.tag === "H3") score += 20;
+        score -= Math.min(it.text.length / 60, 20);
+        hits.push({ it: it, s: score });
+      });
+      hits.sort(function (a, b) { return b.s - a.s; });
+      var seen = {}, picked = [];
+      hits.forEach(function (h) {
+        var k = h.it.low.slice(0, 70);
+        if (seen[k]) return;
+        seen[k] = 1;
+        picked.push(h.it);
+      });
+      shown = picked.slice(0, 8);
+      render();
+    }
+    function render() {
+      if (!shown.length) {
+        list.hidden = true; list.innerHTML = "";
+        hint.textContent = "Tidak ada hasil. Coba kata lain \u2014 misal: derp, taildrop, exit node, ssh.";
+        return;
+      }
+      list.hidden = false;
+      list.innerHTML = shown.map(function (it, i) {
+        return '<li><button type="button" class="search-item" data-i="' + i + '"' +
+          (i === sel ? ' aria-selected="true"' : "") + '>' +
+          '<span class="si-where">' + esc(it.where) + '</span>' +
+          '<span class="si-text">' + mark(snip(it.text, words[0] || ""), words) + '</span></button></li>';
+      }).join("");
+      hint.textContent = shown.length + " hasil. Panah atas/bawah untuk memilih, Enter untuk membuka.";
+    }
+    function move(d) {
+      if (!shown.length) return;
+      sel = (sel + d + shown.length) % shown.length;
+      render();
+      var cur = $('[data-i="' + sel + '"]', list);
+      if (cur) cur.scrollIntoView({ block: "nearest" });
+    }
+    function go(i) {
+      var it = shown[i];
+      if (!it) return;
+      close(false);
+      var el = it.el;
+      el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
+      el.classList.remove("hit");
+      void el.offsetWidth;
+      el.classList.add("hit");
+      setTimeout(function () { el.classList.remove("hit"); }, 1900);
+    }
+    function open() {
+      box.hidden = false;
+      document.body.style.overflow = "hidden";
+      inp.value = "";
+      run("");
+      inp.focus();
+    }
+    function close(restore) {
+      box.hidden = true;
+      document.body.style.overflow = "";
+      if (restore !== false && openBtn) openBtn.focus();
+    }
+    if (openBtn) openBtn.addEventListener("click", open);
+    if (closeBtn) closeBtn.addEventListener("click", function () { close(); });
+    inp.addEventListener("input", function () { run(inp.value); });
+    inp.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
+      else if (e.key === "Enter") { e.preventDefault(); go(sel); }
+      else if (e.key === "Escape") { e.preventDefault(); close(); }
+      else if (e.key === "Tab") { e.preventDefault(); if (closeBtn) closeBtn.focus(); }
+    });
+    if (closeBtn) closeBtn.addEventListener("keydown", function (e) {
+      if (e.key === "Tab") { e.preventDefault(); inp.focus(); }
+    });
+    list.addEventListener("click", function (e) {
+      var b = e.target.closest ? e.target.closest(".search-item") : null;
+      if (!b) return;
+      go(parseInt(b.getAttribute("data-i"), 10));
+    });
+    list.addEventListener("mousemove", function (e) {
+      var b = e.target.closest ? e.target.closest(".search-item") : null;
+      if (!b) return;
+      var i = parseInt(b.getAttribute("data-i"), 10);
+      if (i === sel) return;
+      sel = i;
+      $$(".search-item", list).forEach(function (x) { x.removeAttribute("aria-selected"); });
+      b.setAttribute("aria-selected", "true");
+    });
+    box.addEventListener("click", function (e) { if (e.target === box) close(); });
+    document.addEventListener("keydown", function (e) {
+      if (!box.hidden) { if (e.key === "Escape") { e.preventDefault(); close(); } return; }
+      var t = e.target, tag = t && t.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (t && t.isContentEditable)) return;
+      if (e.key === "/" || ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K"))) { e.preventDefault(); open(); }
     });
   })();
 
