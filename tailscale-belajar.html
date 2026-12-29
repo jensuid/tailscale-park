@@ -1151,14 +1151,15 @@ $ ls -lt ~/Downloads | head -1
      Kalau gerak dimatikan, bulatan tidak dibiarkan menumpuk di (0,0):
      dia diletakkan di titik awal jalurnya, lalu bisa dinyalakan lagi. */
   var MOTION = (function () {
-    var svgs = $$(".sim svg"), btn = $("#motionBtn"), on = true;
+    var svgs = $$(".sim svg"), btn = $("#motionBtn"), on = true, inView = [], io = null;
+    function running(svg) { return on && !document.hidden && inView.indexOf(svg) > -1; }
     function apply() {
       svgs.forEach(function (svg) {
         if (!svg.pauseAnimations) return;
-        if (on) {
+        if (running(svg)) {
           svg.unpauseAnimations();
         } else {
-          try { svg.setCurrentTime(0); } catch (e) {}
+          if (!on) { try { svg.setCurrentTime(0); } catch (e) {} }
           svg.pauseAnimations();
         }
       });
@@ -1169,6 +1170,23 @@ $ ls -lt ~/Downloads | head -1
         btn.setAttribute("title", on ? "Animasi paket: nyala" : "Animasi paket: mati \u2014 klik untuk menyalakan");
       }
     }
+    /* Animasi hanya jalan untuk simulasi yang sedang terlihat di layar.
+       Tab yang tidak aktif atau bagian jauh di luar layar ikut berhenti. */
+    if ("IntersectionObserver" in window) {
+      io = new IntersectionObserver(function (entries) {
+        var changed = false;
+        entries.forEach(function (e) {
+          var i = inView.indexOf(e.target);
+          if (e.isIntersecting && i < 0) { inView.push(e.target); changed = true; }
+          else if (!e.isIntersecting && i > -1) { inView.splice(i, 1); changed = true; }
+        });
+        if (changed) apply();
+      }, { rootMargin: "80px 0px" });
+      svgs.forEach(function (svg) { io.observe(svg); });
+    } else {
+      inView = svgs.slice();
+    }
+    document.addEventListener("visibilitychange", apply);
     var reduce = false;
     try { reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) {}
     var stored = null;
