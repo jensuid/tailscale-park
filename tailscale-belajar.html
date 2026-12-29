@@ -1,0 +1,1592 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tailscale Interaktif — cara kerja jaringan pribadi tanpa server</title>
+<script>
+/* Simpan & terapkan tema sebelum halaman dilukis, supaya tidak ada kedipan. */
+(function () {
+  try {
+    var t = localStorage.getItem("ts-theme");
+    if (!t) t = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+  } catch (e) {}
+})();
+</script>
+<style>
+  :root{
+    --bg:#0b0d10; --bg2:#0f1319; --card:#131920; --card2:#182029;
+    --line:rgba(var(--fg-rgb),.09); --line2:rgba(var(--fg-rgb),.16);
+    --text:#e7edf4; --muted:#93a3b4; --accent:#5eead4; --accent-ink:#052521;
+    --deny:#fb7185; --warn:#eab308;
+    /* warna yang dipakai sebagai kanal rgb, supaya bisa dipakai dengan alpha */
+    --accent-rgb:94,234,212; --deny-rgb:251,113,133; --fg-rgb:255,255,255; --bg-rgb:11,13,16;
+    /* permukaan khusus */
+    --pre:#0a0e13; --box:#1b2430; --box2:#161d25;
+    --hover-bg:#212b35; --hover-line:#3a4753; --quiz-hover:#1e2732; --accent-hover:#7ef2de;
+    --r-card:14px; --r-ctl:10px; color-scheme:dark;
+  }
+  :root[data-theme="light"]{
+    --bg:#f6f8fb; --bg2:#eef2f7; --card:#ffffff; --card2:#f2f6fa;
+    --line:rgba(9,20,30,.10); --line2:rgba(9,20,30,.20);
+    --text:#101b26; --muted:#4f6070; --accent:#0f766e; --accent-ink:#ffffff;
+    --deny:#be123c; --warn:#a16207;
+    --accent-rgb:15,118,110; --deny-rgb:190,18,60; --fg-rgb:9,20,30; --bg-rgb:246,248,251;
+    --pre:#f3f7fa; --box:#e8eff6; --box2:#f4f8fb;
+    --hover-bg:#e7eef4; --hover-line:#c2d0dc; --quiz-hover:#eef3f8; --accent-hover:#0b5f59;
+    color-scheme:light;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--text);
+    font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1020px;margin:0 auto;padding:0 24px}
+  code,kbd,pre,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+
+  /* ---------- progress + topbar ---------- */
+  .prog{
+    position:fixed;inset:0 0 auto 0;height:2px;background:var(--accent);
+    transform-origin:0 50%;transform:scaleX(0);z-index:50;
+    animation:prog linear both;animation-timeline:scroll(root);
+  }
+  @keyframes prog{to{transform:scaleX(1)}}
+  header.topbar{
+    position:sticky;top:0;z-index:40;background:rgba(var(--bg-rgb),.82);
+    backdrop-filter:blur(10px);border-bottom:1px solid var(--line);
+  }
+  .topbar-in{display:flex;align-items:center;gap:18px;height:60px}
+  .brand{font-weight:700;letter-spacing:-.02em;white-space:nowrap}
+  .brand span{color:var(--accent);padding:0 2px}
+  .themebtn{margin-left:auto;flex:none;font:inherit;font-size:15px;line-height:1;color:var(--muted);background:var(--card2);border:1px solid var(--line2);border-radius:9px;padding:7px 9px;cursor:pointer;transition:all .16s ease}
+  .themebtn:hover{color:var(--text);background:var(--hover-bg);border-color:var(--hover-line)}
+  .themebtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  nav.toc{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;font-size:13px;mask-image:linear-gradient(90deg,#000 92%,transparent)}
+  nav.toc::-webkit-scrollbar{display:none}
+  nav.toc a{color:var(--muted);padding:6px 10px;border-radius:8px;white-space:nowrap}
+  nav.toc a:hover{color:var(--text);background:rgba(var(--fg-rgb),.05);text-decoration:none}
+  nav.toc a.active{color:var(--accent);background:rgba(var(--accent-rgb),.09)}
+
+  /* ---------- hero ---------- */
+  .hero{padding:72px 24px 48px}
+  .kicker{font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:var(--accent);margin:0 0 18px}
+  h1{font-size:clamp(34px,5.4vw,60px);line-height:1.04;letter-spacing:-.03em;margin:0 0 18px;font-weight:700;max-width:16ch}
+  h1 em{font-style:italic;font-weight:700;color:var(--accent)}
+  .lede{color:var(--muted);font-size:18px;max-width:60ch;margin:0 0 28px}
+  .cta-row{display:flex;gap:12px;flex-wrap:wrap}
+
+  /* ---------- section chrome ---------- */
+  section{padding:56px 0;scroll-margin-top:80px;border-top:1px solid var(--line)}
+  .sechead{display:flex;align-items:baseline;gap:14px;margin:0 0 8px}
+  .secnum{font-family:ui-monospace,monospace;font-size:12px;color:var(--accent);border:1px solid var(--line2);border-radius:6px;padding:2px 7px;flex:none}
+  h2{font-size:clamp(24px,3vw,32px);letter-spacing:-.02em;margin:0;font-weight:650;line-height:1.2}
+  h3{font-size:17px;margin:28px 0 8px;letter-spacing:-.01em}
+  p{margin:0 0 14px;max-width:68ch}
+  .sub{color:var(--muted);max-width:64ch}
+
+  /* ---------- cards / grid ---------- */
+  .grid{display:grid;gap:16px}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+  .g3{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);padding:20px}
+  .card h3{margin:0 0 6px;font-size:15px;letter-spacing:0}
+  .card p{margin:0;color:var(--muted);font-size:14px;max-width:none}
+  .card.accent{border-color:rgba(var(--accent-rgb),.35);background:linear-gradient(180deg,rgba(var(--accent-rgb),.07),rgba(var(--accent-rgb),0))}
+  .num{font-family:ui-monospace,monospace;font-size:13px;color:var(--accent);display:block;margin-bottom:10px}
+
+  /* ---------- controls ---------- */
+  .btn{
+    font:inherit;font-size:14px;color:var(--text);background:var(--card2);
+    border:1px solid var(--line2);border-radius:var(--r-ctl);padding:9px 16px;
+    cursor:pointer;transition:background .16s ease,transform .1s ease,border-color .16s ease;
+  }
+  .btn:hover{background:var(--hover-bg);border-color:var(--hover-line)}
+  .btn:active{transform:translateY(1px)}
+  .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent;font-weight:650}
+  .btn.primary:hover{background:var(--accent-hover)}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn.sm{padding:6px 12px;font-size:13px}
+  .seg{display:inline-flex;gap:4px;background:var(--bg2);border:1px solid var(--line);padding:4px;border-radius:12px;flex-wrap:wrap}
+  .seg button{
+    font:inherit;font-size:13px;color:var(--muted);background:none;border:0;
+    border-radius:8px;padding:7px 12px;cursor:pointer;transition:all .16s ease;
+  }
+  .seg button:hover{color:var(--text);background:rgba(var(--fg-rgb),.05)}
+  .seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);font-weight:650}
+  .seg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  select,input[type=text],textarea{
+    font:inherit;font-size:14px;color:var(--text);background:var(--bg2);
+    border:1px solid rgba(var(--fg-rgb),.3);border-radius:var(--r-ctl);padding:9px 12px;width:100%;
+  }
+  textarea{font-family:ui-monospace,monospace;font-size:13px;line-height:1.6;resize:vertical}
+  label.fld{display:grid;gap:6px;font-size:13px;color:var(--muted)}
+  input[type=text]:focus,select:focus,textarea:focus,.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+  /* ---------- sim shell ---------- */
+  .sim{border:1px solid var(--line2);border-radius:var(--r-card);background:linear-gradient(180deg,var(--card),var(--bg2));overflow:hidden;margin:24px 0}
+  .sim-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid var(--line);background:rgba(var(--accent-rgb),.04)}
+  .sim-tag{font-family:ui-monospace,monospace;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent)}
+  .sim-body{padding:18px}
+  .sim svg{width:100%;height:auto;display:block}
+  .sim-note{font-size:13px;color:var(--muted);margin:14px 0 0;max-width:70ch}
+
+  /* ---------- svg diagrams ---------- */
+  svg text{font-family:ui-monospace,monospace;font-size:11px;fill:var(--muted)}
+  svg .lbl{fill:var(--text);font-size:12px}
+  svg .ip{fill:var(--accent);font-size:10px}
+  svg .link{stroke:rgba(var(--fg-rgb),.18);stroke-width:1.4;fill:none}
+  svg .link.on{stroke:var(--accent);stroke-width:2}
+  svg .link.dim{stroke:rgba(var(--fg-rgb),.08);stroke-dasharray:4 6}
+  svg .pkt{fill:var(--accent)}
+  [data-mode="classic"] .mesh-only{display:none}
+  [data-mode="mesh"] .hub-only{display:none}
+
+  /* ---------- misc blocks ---------- */
+  .verdict{display:inline-flex;align-items:center;gap:8px;font-family:ui-monospace,monospace;font-size:13px;padding:6px 12px;border-radius:999px;border:1px solid}
+  .verdict.allow{color:var(--accent);border-color:rgba(var(--accent-rgb),.5);background:rgba(var(--accent-rgb),.1)}
+  .verdict.deny{color:var(--deny);border-color:rgba(var(--deny-rgb),.5);background:rgba(var(--deny-rgb),.1)}
+  .steps{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+  .steps li{padding:12px 14px;border:1px solid var(--line);border-radius:10px;color:var(--muted);font-size:14px;cursor:pointer;transition:all .2s ease}
+  .steps li:hover{border-color:var(--line2);background:rgba(var(--fg-rgb),.03);color:var(--text)}
+  .steps li:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .steps li.on{border-color:rgba(var(--accent-rgb),.5);background:rgba(var(--accent-rgb),.07);color:var(--text)}
+  pre.cmd{background:var(--pre);border:1px solid var(--line);border-radius:12px;padding:16px;overflow:auto;font-size:13px;line-height:1.65;margin:0 0 12px}
+  pre.cmd .c{color:var(--muted)}
+  table.t{width:100%;border-collapse:collapse;font-size:14px}
+  table.t th,table.t td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  table.t td code{overflow-wrap:anywhere}
+  table.t th{color:var(--muted);font-weight:600;font-size:12.5px;text-transform:uppercase;letter-spacing:.1em}
+  table.t tr:last-child td{border-bottom:0}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:14px;margin:0}
+  .kv dt{color:var(--muted)}
+  .kv dd{margin:0}
+  ul.plain{margin:0;padding-left:18px;color:var(--muted);font-size:14px}
+  ul.plain li{margin-bottom:6px}
+  ul.plain strong{color:var(--text)}
+  .quiz-opt{display:block;width:100%;max-width:70ch;text-align:left;font:inherit;font-size:14px;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:11px 14px;margin-bottom:8px;cursor:pointer;transition:all .16s ease}
+  .quiz-opt:hover{border-color:var(--line2);background:var(--quiz-hover)}
+  .quiz-opt:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+  .quiz-opt.correct{border-color:var(--accent);background:rgba(var(--accent-rgb),.12)}
+  .quiz-opt.wrong{border-color:var(--deny);background:rgba(var(--deny-rgb),.1)}
+  .quiz-opt:disabled{cursor:default}
+  .feedback{font-size:13.5px;color:var(--muted);border-left:2px solid var(--accent);padding-left:12px;margin:4px 0 22px}
+  footer{border-top:1px solid var(--line);padding:40px 0 64px;color:var(--muted);font-size:13px}
+
+  @media (max-width:720px){
+    .hero{padding:44px 24px 32px}
+    section{padding:40px 0}
+    .topbar-in{height:54px}
+    nav.toc{font-size:12px;mask-image:linear-gradient(90deg,#000 88%,transparent)}
+    /* diagram tetap terbaca: scroll horizontal daripada teks menyusut jadi 4px */
+    .sim-body{overflow-x:auto;-webkit-overflow-scrolling:touch}
+    .sim svg{min-width:600px}
+    .sim-body:has(> svg)::before{content:"geser diagram ke samping \2192";display:block;font-size:12px;color:var(--muted);margin-bottom:10px}
+  }
+  @media (max-width:480px){
+    .seg{display:grid;grid-template-columns:1fr 1fr;width:100%}
+    .seg button{padding:8px 6px;line-height:1.3}
+    .sim-bar{padding:12px 14px}
+    .sim-body{padding:14px}
+    pre.cmd{white-space:pre-wrap;overflow-wrap:anywhere}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none !important;transition:none !important;scroll-behavior:auto !important}
+    .prog{display:none}
+  }
+</style>
+</head>
+<body>
+<div class="prog" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <div class="brand">tailscale<span>/</span>belajar</div>
+    <nav class="toc" id="toc" aria-label="Daftar bagian">
+      <a href="#masalah">Masalah</a>
+      <a href="#konsep">Konsep</a>
+      <a href="#alur">Alur</a>
+      <a href="#nat">NAT &amp; DERP</a>
+      <a href="#enkripsi">Enkripsi</a>
+      <a href="#dns">DNS</a>
+      <a href="#acl">ACL</a>
+      <a href="#routing">Routing</a>
+      <a href="#serve">Serve</a>
+      <a href="#file">File</a>
+      <a href="#ssh">SSH</a>
+      <a href="#diagnosa">Diagnosa</a>
+      <a href="#perintah">Perintah</a>
+      <a href="#kuis">Kuis</a>
+    </nav>
+    <button class="themebtn" id="themeBtn" type="button" aria-label="Ganti ke tema terang">☀︎</button>
+  </div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <p class="kicker">Modul interaktif · 15 menit baca + main</p>
+    <h1>Tailscale, dijelaskan sampai ke <em>paketnya</em>.</h1>
+    <p class="lede">Jaringan pribadi antar perangkat, tanpa port forwarding, tanpa VPN server milikmu sendiri. Semua yang rumit dijelaskan lewat simulasi yang bisa kamu klik.</p>
+    <div class="cta-row">
+      <a class="btn primary" href="#masalah">Mulai dari masalahnya</a>
+      <a class="btn" href="#kuis">Langsung ke kuis</a>
+    </div>
+  </div>
+
+  <!-- ============ 1. MASALAH ============ -->
+  <section id="masalah">
+    <div class="wrap">
+      <div class="sechead"><span class="secnum">01</span><h2>Masalah yang mau dipecahkan Tailscale</h2></div>
+      <p class="sub">Kamu punya laptop di kafe, server di kantor, NAS di rumah, dan HP di jalan. Semuanya harus bisa saling bicara seolah satu jaringan. Tanpa Tailscale, biasanya kamu butuh VPN klasik.</p>
+
+      <div class="sim" data-mode="classic" id="simTopo">
+        <div class="sim-bar">
+          <span class="sim-tag">Simulasi 1 — topologi</span>
+          <div class="seg" role="group" aria-label="Pilih topologi">
+            <button type="button" data-topo="classic" aria-pressed="true">VPN klasik (hub &amp; spoke)</button>
+            <button type="button" data-topo="mesh" aria-pressed="false">Tailscale (mesh)</button>
+          </div>
+        </div>
+        <div class="sim-body">
+          <svg viewBox="0 0 800 260" role="img" aria-label="Diagram perbandingan topologi VPN klasik dan mesh">
+            <g class="hub-only">
+              <path class="link on" d="M150,60 C240,60 260,118 340,124"/>
+              <path class="link on" d="M150,200 C240,200 260,142 340,136"/>
+              <path class="link on" d="M650,60 C560,60 540,118 460,124"/>
+              <path class="link on" d="M650,200 C560,200 540,142 460,136"/>
+            </g>
+            <g class="mesh-only">
+              <path class="link on" d="M150,60 C300,10 500,10 650,60"/>
+              <path class="link on" d="M150,200 C300,250 500,250 650,200"/>
+              <path class="link on" d="M150,60 C240,110 240,150 150,200"/>
+              <path class="link on" d="M650,60 C560,110 560,150 650,200"/>
+              <path class="link on" d="M150,60 C400,100 400,160 650,200"/>
+              <path class="link on" d="M650,60 C400,100 400,160 150,200"/>
+            </g>
+            <g class="hub-only">
+              <circle class="pkt" r="3.5"><animateMotion dur="1.8s" repeatCount="indefinite" path="M150,60 C240,60 260,118 340,124"/></circle>
+              <circle class="pkt" r="3.5"><animateMotion dur="1.8s" begin="0.6s" repeatCount="indefinite" path="M150,200 C240,200 260,142 340,136"/></circle>
+              <circle class="pkt" r="3.5"><animateMotion dur="1.8s" begin="0.9s" repeatCount="indefinite" path="M650,60 C560,60 540,118 460,124"/></circle>
+            </g>
+            <g class="mesh-only">
+              <circle class="pkt" r="3.5"><animateMotion dur="1.2s" repeatCount="indefinite" path="M150,60 C400,100 400,160 650,200"/></circle>
+              <circle class="pkt" r="3.5"><animateMotion dur="1.2s" begin="0.4s" repeatCount="indefinite" path="M650,60 C400,100 400,160 150,200"/></circle>
+              <circle class="pkt" r="3.5"><animateMotion dur="1.4s" begin="0.2s" repeatCount="indefinite" path="M150,60 C300,10 500,10 650,60"/></circle>
+            </g>
+
+            <g class="hub-only"><rect x="340" y="102" width="120" height="56" rx="10" stroke="rgba(var(--fg-rgb),.18)" style="fill:var(--box)"/>
+              <text class="lbl" x="400" y="126" text-anchor="middle">server VPN</text>
+              <text x="400" y="143" text-anchor="middle">1 titik pusat</text>
+            </g>
+
+            <rect x="30" y="30" width="120" height="60" rx="10" fill="rgba(var(--accent-rgb),.14)" style="stroke:var(--accent)"/>
+            <text class="lbl" x="90" y="55" text-anchor="middle">laptop</text><text class="ip" x="90" y="72" text-anchor="middle">100.64.0.1</text>
+            <rect x="30" y="170" width="120" height="60" rx="10" fill="rgba(var(--accent-rgb),.14)" style="stroke:var(--accent)"/>
+            <text class="lbl" x="90" y="195" text-anchor="middle">NAS rumah</text><text class="ip" x="90" y="212" text-anchor="middle">100.64.0.2</text>
+            <rect x="650" y="30" width="120" height="60" rx="10" fill="rgba(var(--accent-rgb),.14)" style="stroke:var(--accent)"/>
+            <text class="lbl" x="710" y="55" text-anchor="middle">server kantor</text><text class="ip" x="710" y="72" text-anchor="middle">100.64.0.3</text>
+            <rect x="650" y="170" width="120" height="60" rx="10" fill="rgba(var(--accent-rgb),.14)" style="stroke:var(--accent)"/>
+            <text class="lbl" x="710" y="195" text-anchor="middle">HP</text><text class="ip" x="710" y="212" text-anchor="middle">100.64.0.4</text>
+          </svg>
+          <p class="sim-note" id="topoNote" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <div class="grid g3">
+        <div class="card"><h3>Tanpa IP publik</h3><p>Perangkat di balik NAT tetap bisa diakses. Tidak ada port forwarding di router rumah.</p></div>
+        <div class="card"><h3>Tanpa bottleneck</h3><p>Data mengalir langsung antar perangkat. Server pusat tidak ikut dilewati.</p></div>
+        <div class="card"><h3>Tanpa firewall dibuka</h3><p>Aturan firewall corporate tetap bisa membatasi siapa boleh akses apa, lewat policy.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 2. KONSEP ============ -->
+  <section id="konsep">
+    <div class="wrap">
+      <div class="sechead"><span class="secnum">02</span><h2>Empat kata kunci dulu</h2></div>
+      <p class="sub">Semua dokumentasi Tailscale berdiri di atas empat benda ini. Pahami ini, sisanya jadi masuk akal.</p>
+
+      <div class="grid g2">
+        <div class="card accent"><span class="num">01</span><h3>Tailnet</h3><p>Satu jaringan pribadi milikmu. Anggotanya perangkat dan orang. Terisolasi dari tailnet lain, meski sama-sama memakai layanan Tailscale.</p></div>
+        <div class="card accent"><span class="num">02</span><h3>Node</h3><p>Setiap perangkat yang terdaftar di tailnet: laptop, server, HP, container, bahkan router. Tiap node punya identitas kriptografis sendiri.</p></div>
+        <div class="card accent"><span class="num">03</span><h3>IP 100.x.y.z</h3><p>Tailscale memberi tiap node satu alamat dari blok <code>100.64.0.0/10</code>. Alamat ini stabil, tidak berubah saat kamu pindah Wi-Fi.</p></div>
+        <div class="card accent"><span class="num">04</span><h3>Node key</h3><p>Sepasang kunci WireGuard per perangkat. Kunci privat tidak pernah keluar dari perangkat itu — ini inti dari janji keamanannya. Ada pasangan kedua: <strong>machine key</strong>, yang mengidentifikasi perangkat ke coordination service.</p></div>
+      </div>
+
+      <div class="sim" id="simNode">
+        <div class="sim-bar">
+          <span class="sim-tag">Simulasi 2 — anatomi node</span>
+          <div class="seg" role="group" aria-label="Pilih node">
+            <button type="button" data-node="0" aria-pressed="true">laptop-kerja</button>
+            <button type="button" data-node="1" aria-pressed="false">server-homelab</button>
+            <button type="button" data-node="2" aria-pressed="false">hp-android</button>
+          </div>
+        </div>
+        <div class="sim-body">
+          <dl class="kv" id="nodeInfo" aria-live="polite"></dl>
+          <p class="sim-note" id="nodeNote" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <h3>Dua bidang yang harus dibedakan</h3>
+      <p class="sub">Ini pembedaan terpenting di seluruh dokumentasi Tailscale. Salah paham di sini bikin semua pertanyaan lain terasa misterius.</p>
+      <div class="grid g2">
+        <div class="card"><h3>Control plane — pengatur lalu lintas udara</h3><p>Dijalankan <strong>coordination service</strong>. Tugasnya memverifikasi identitas, membagikan peta jaringan (netmap), memberi IP, menekan policy, dan memberi tahu tiap perangkat "si B ada di alamat IP:publik ini". <em>Tidak</em> mengangkut data aplikasimu.</p></div>
+        <div class="card"><h3>Data plane — jalannya</h3><p>Berjalan di tiap perangkat, memakai <strong>WireGuard</strong> (protokol VPN modern yang ringan dan open source). Inilah yang benar-benar mengenkripsi dan mengirim paket. Semua data jaringanmu lewat sini; server Tailscale tidak ada di jalur ini.</p></div>
+      </div>
+      <p class="sim-note">Kalau coordination service tidak bisa dihubungi, perangkat yang sedang jalan tetap bisa bicara dengan peer yang ada di peta terakhirnya. Yang hilang: penemuan perangkat baru dan perubahan policy.</p>
+    </div>
+  </section>
+
+  <!-- ============ 3. ALUR KONEKSI ============ -->
+  <section id="alur">
+    <div class="wrap">
+      <div class="sechead"><span class="secnum">03</span><h2>Dari klik "Connect" sampai paket pertama</h2></div>
+      <p class="sub">Klik tiap langkah. Bila belum ada jalur langsung yang diketahui, koneksi mulai lewat DERP sambil kedua sisi mencoba membentuk jalur UDP langsung — lalu naik kelas bila berhasil.</p>
+
+      <div class="sim">
+        <div class="sim-bar">
+          <span class="sim-tag">Simulasi 3 — lima langkah</span>
+          <div class="seg" role="group" aria-label="Kontrol langkah">
+            <button type="button" class="sm" id="stepPrev">← sebelumnya</button>
+            <button type="button" class="sm" id="stepNext">berikutnya →</button>
+          </div>
+        </div>
+        <div class="sim-body">
+          <svg viewBox="0 0 800 250" role="img" aria-label="Diagram alur koneksi Tailscale">
+            <g id="gCoord" opacity="0">
+              <path class="link on" d="M170,150 C250,190 300,205 330,195" stroke-dasharray="5 5"/>
+              <path class="link on" d="M630,150 C550,190 500,205 470,195" stroke-dasharray="5 5"/>
+              <circle class="pkt" r="3.5"><animateMotion dur="1.1s" repeatCount="indefinite" path="M170,150 C250,190 300,205 330,195"/></circle>
+              <circle class="pkt" r="3.5"><animateMotion dur="1.1s" begin=".5s" repeatCount="indefinite" path="M470,195 C500,205 550,190 630,150"/></circle>
+            </g>
+            <g id="gDerp" opacity="0">
+              <path class="link on" d="M170,62 C260,10 340,2 366,34"/>
+              <path class="link on" d="M630,62 C540,10 460,2 434,34"/>
+              <circle class="pkt" r="3.5"><animateMotion dur="1.3s" repeatCount="indefinite" path="M170,62 C260,10 340,2 366,34"/></circle>
+              <circle class="pkt" r="3.5"><animateMotion dur="1.3s" begin=".65s" repeatCount="indefinite" path="M434,34 C460,2 540,10 630,62"/></circle>
+            </g>
+            <g id="gDirect" opacity="0">
+              <path class="link on" d="M180,110 L620,110"/>
+              <circle class="pkt" r="3.5"><animateMotion dur=".7s" repeatCount="indefinite" path="M180,110 L620,110"/></circle>
+              <circle class="pkt" r="3.5"><animateMotion dur=".7s" begin=".35s" repeatCount="indefinite" path="M620,110 L180,110"/></circle>
+            </g>
+
+            <rect x="50" y="70" width="120" height="80" rx="10" fill="rgba(var(--accent-rgb),.14)" style="stroke:var(--accent)"/>
+            <text class="lbl" x="110" y="100" text-anchor="middle">kamu (A)</text><text class="ip" x="110" y="118" text-anchor="middle">100.64.0.1</text>
+            <text x="110" y="136" text-anchor="middle">di balik Wi-Fi</text>
+            <rect x="630" y="70" width="120" height="80" rx="10" fill="rgba(var(--accent-rgb),.14)" style="stroke:var(--accent)"/>
+            <text class="lbl" x="690" y="100" text-anchor="middle">tujuan (B)</text><text class="ip" x="690" y="118" text-anchor="middle">100.64.0.9</text>
+            <text x="690" y="136" text-anchor="middle">di kantor</text>
+            <rect x="330" y="10" width="140" height="52" rx="10" stroke="rgba(var(--fg-rgb),.18)" style="fill:var(--box)"/>
+            <text class="lbl" x="400" y="32" text-anchor="middle">DERP relay</text><text x="400" y="49" text-anchor="middle">hanya meneruskan</text>
+            <rect x="330" y="170" width="140" height="56" rx="10" stroke="rgba(var(--fg-rgb),.18)" style="fill:var(--box)"/>
+            <text class="lbl" x="400" y="193" text-anchor="middle">coordination</text><text x="400" y="210" text-anchor="middle">peta &amp; policy</text>
+          </svg>
+
+          <ol class="steps" id="stepList" role="list">
+            <li data-step="1"><strong>1 · Daftar.</strong> Perangkat login (Google, GitHub, SSO, atau auth key), mengirim kunci publiknya. Coordination service membuat node, memberi IP 100.x, mencatat tag.</li>
+            <li data-step="2"><strong>2 · Bagi peta.</strong> Tiap perangkat menerima <em>netmap</em>: siapa saja peer-nya, IP &amp; kunci publiknya, alamat publik hasil pengamatan DERP, region DERP terdekat, dan policy yang berlaku.</li>
+            <li data-step="3"><strong>3 · Mulai lewat DERP.</strong> A mengirim paket WireGuard yang sudah terenkripsi ke <em>home DERP</em>-nya (server relay milik Tailscale; <em>Designated Encrypted Relay for Packets</em>). DERP meneruskan ke B, sambil mencatat "A terlihat di IP:port ini".</li>
+            <li data-step="4"><strong>4 · Coba jalur langsung.</strong> Berkat alamat yang diamati DERP, kedua sisi saling mengirim paket UDP uji. Jika NAT mengizinkan, lubang terbentuk.</li>
+            <li data-step="5"><strong>5 · Naik kelas.</strong> Trafik pindah ke jalur UDP langsung. DERP tetap siaga sebagai cadangan kalau NAT berubah atau kamu pindah jaringan.</li>
+          </ol>
+          <p class="sim-note" id="stepNote" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <p class="sim-note">Angka dari Tailscale sendiri: lebih dari 90% koneksi berakhir sebagai jalur langsung. DERP adalah alat bantu negosiasi sekaligus jaring pengaman, bukan tempat data mengalir sehari-hari.</p>
+    </div>
+  </section>
+
+  <!-- ============ 4. NAT & DERP ============ -->
+  <section id="nat">
+    <div class="wrap">
+      <div class="sechead"><span class="secnum">04</span><h2>NAT: kapan koneksi langsung berhasil</h2></div>
+      <p class="sub">Ini mesin paling penting di Tailscale. Ubah tipe NAT kedua sisi, lihat hasilnya. Sebagian besar masalah performa Tailscale berasal dari tipe NAT di kedua ujung.</p>
+
+      <div class="grid g2" style="margin-bottom:20px">
+        <label class="fld">NAT di sisi A (kamu)
+          <select id="natA">
+            <option value="none">Tanpa NAT — punya IP publik</option>
+            <option value="easy" selected>Easy NAT — cone, UPnP/NAT-PMP</option>
+            <option value="hard">Hard NAT — symmetric</option>
+          </select>
+        </label>
+        <label class="fld">NAT di sisi B (tujuan)
+          <select id="natB">
+            <option value="none">Tanpa NAT — punya IP publik</option>
+            <option value="easy" selected>Easy NAT — cone, UPnP/NAT-PMP</option>
+            <option value="hard">Hard NAT — symmetric</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="sim">
+        <div class="sim-bar">
+          <span class="sim-tag">Simulasi 4 — NAT traversal</span>
+          <span class="verdict allow" id="natVerdict" role="status" aria-live="polite">jalur langsung</span>
+        </div>
+        <div class="sim-body">
+          <svg viewBox="0 0 800 210" role="img" aria-label="Diagram jalur langsung dan jalur relay DERP">
+            <g id="natDerpPaths">
+              <path class="link" d="M160,72 C220,26 300,22 330,32" id="dp1"/>
+              <path class="link" d="M470,32 C500,22 580,26 640,72" id="dp2"/>
+              <circle class="pkt" r="3.5"><animateMotion dur="1.6s" repeatCount="indefinite" path="M160,72 C220,26 300,22 330,32"/></circle>
+              <circle class="pkt" r="3.5"><animateMotion dur="1.6s" begin=".8s" repeatCount="indefinite" path="M470,32 C500,22 580,26 640,72"/></circle>
+            </g>
+            <g id="natDirectPaths">
+              <path class="link on" d="M280,105 L520,105" id="dpDirect"/>
+              <circle class="pkt" r="3.5"><animateMotion dur=".65s" repeatCount="indefinite" path="M280,105 L520,105"/></circle>
+            </g>
+
+            <rect x="330" y="8" width="140" height="50" rx="10" stroke="rgba(var(--fg-rgb),.18)" style="fill:var(--box)"/>
+            <text class="lbl" x="400" y="30" text-anchor="middle">DERP relay</text>
+            <text x="400" y="46" text-anchor="middle">fallback</text>
+
+            <rect x="40" y="75" width="120" height="60" rx="10" fill="rgba(var(--accent-rgb),.14)" style="stroke:var(--accent)"/>
+            <text class="lbl" x="100" y="100" text-anchor="middle">A</text><text class="ip" x="100" y="117" text-anchor="middle">100.64.0.1</text>
+            <rect x="640" y="75" width="120" height="60" rx="10" fill="rgba(var(--accent-rgb),.14)" style="stroke:var(--accent)"/>
+            <text class="lbl" x="700" y="100" text-anchor="middle">B</text><text class="ip" x="700" y="117" text-anchor="middle">100.64.0.9</text>
+
+            <rect x="180" y="85" width="100" height="40" rx="8" stroke="rgba(var(--fg-rgb),.14)" style="fill:var(--box2)"/>
+            <text x="230" y="109" text-anchor="middle" id="natALabel">NAT A</text>
+            <rect x="520" y="85" width="100" height="40" rx="8" stroke="rgba(var(--fg-rgb),.14)" style="fill:var(--box2)"/>
+            <text x="570" y="109" text-anchor="middle" id="natBLabel">NAT B</text>
+
+            <text x="400" y="185" text-anchor="middle" id="natPathLabel">jalur: langsung (UDP, peer-to-peer)</text>
+          </svg>
+          <dl class="kv" id="natFacts" style="margin-top:16px" aria-live="polite"></dl>
+          <p class="sim-note">Aturannya: <strong>jalur langsung butuh minimal satu sisi yang "mudah"</strong>. Dua hard NAT sekaligus (symmetric di kedua ujung) hampir selalu gagal, jadi trafik turun ke DERP. Latensi di atas hanya ilustrasi.</p>
+        </div>
+      </div>
+
+      <div class="grid g2">
+        <div class="card"><h3>Easy NAT</h3><p>Menyediakan port mapping yang bisa diprediksi: full cone, UPnP, PCP, NAT-PMP, atau hairpinning. IPv6 juga dihitung mudah karena tidak butuh NAT.</p></div>
+        <div class="card"><h3>Hard NAT</h3><p>Mengacak port keluar untuk tiap tujuan dan memblokir protokol port mapping. Dari dalam bisa keluar, dari luar tidak ada yang bisa menebak pintunya.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 5. ENKRIPSI ============ -->
+  <section id="enkripsi">
+    <div class="wrap">
+      <div class="sechead"><span class="secnum">05</span><h2>Siapa sebenarnya bisa melihat apa</h2></div>
+      <p class="sub">Pertanyaan yang paling sering ditanyakan: "kalau lewat server Tailscale, berarti mereka bisa baca data saya dong?" Klik tiap pihak dan lihat jawabannya.</p>
+
+      <div class="sim">
+        <div class="sim-bar">
+          <span class="sim-tag">Simulasi 5 — model ancaman</span>
+          <div class="seg" role="group" aria-label="Pilih pengamat">
+            <button type="button" data-obs="isp" aria-pressed="true">ISP / Wi-Fi kafe</button>
+            <button type="button" data-obs="derp" aria-pressed="false">Server DERP</button>
+            <button type="button" data-obs="coord" aria-pressed="false">Coordination service</button>
+            <button type="button" data-obs="phys" aria-pressed="false">Yang memegang perangkatmu</button>
+          </div>
+        </div>
+        <div class="sim-body">
+          <dl class="kv" id="obsInfo" aria-live="polite"></dl>
+          <p class="sim-note" id="obsNote" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <h3>Lapisan enkripsinya</h3>
+      <ul class="plain">
+        <li><strong>Data plane — WireGuard.</strong> Paket aplikasimu dienkripsi ujung ke ujung dengan kunci sesi yang hanya diketahui dua perangkat itu. Ini berlaku baik saat jalur langsung maupun saat lewat DERP.</li>
+        <li><strong>Control plane — Noise IK.</strong> Komunikasi perangkat dengan coordination service memakai protokol Noise berbasis X25519, bisa dibungkus TLS.</li>
+        <li><strong>Ke DERP — NaCl box.</strong> Koneksi perangkat ke server DERP diautentikasi, jadi DERP tahu <em>perangkat mana</em> yang bicara, tapi isi paketnya tetap kotak tertutup bagi dia.</li>
+        <li><strong>Kunci privat tidak pernah dikirim.</strong> Coordination service hanya membagikan kunci <em>publik</em> antar perangkat. Karena itu Tailscale tidak bisa mendekripsi trafikmu, bahkan kalau mau.</li>
+      </ul>
+      <p class="sim-note">Yang tetap terlihat oleh operator jaringan: metadata. Siapa berkomunikasi dengan siapa, kapan, berapa banyak, dan seberapa besar paketnya. Enkripsi menyembunyikan isi, bukan pola.</p>
+    </div>
+  </section>
+
+  <!-- ============ 6. DNS ============ -->
+  <section id="dns">
+    <div class="wrap">
+      <div class="sechead"><span class="secnum">06</span><h2>MagicDNS: nama pendek untuk tiap perangkat</h2></div>
+      <p class="sub">Menghafal 100.64.0.9 itu menyiksa. MagicDNS membuat tiap node otomatis punya nama, dan nama itu bisa langsung dipakai di SSH, curl, atau browser.</p>
+
+      <div class="sim">
+        <div class="sim-bar">
+          <span class="sim-tag">Simulasi 6 — resolver</span>
+        </div>
+        <div class="sim-body">
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
+            <input type="text" id="dnsInput" list="hostlist" placeholder="mis. server-homelab" style="max-width:280px" aria-label="Nama host">
+            <datalist id="hostlist">
+              <option value="laptop-kerja"></option><option value="server-homelab"></option>
+              <option value="hp-android"></option><option value="nas"></option>
+              <option value="exit-jerman"></option><option value="printer-lantai-3"></option>
+            </datalist>
+            <button class="btn" type="button" id="dnsGo">Resolve</button>
+            <label class="sr-only" for="dnsInput">Nama host yang mau di-resolve</label>
+          </div>
+          <pre class="cmd" id="dnsOut">$ tailscale dns query server-homelab</pre>
+          <p class="sim-note">Keluaran di atas disederhanakan untuk ilustrasi. Nama lengkap tiap node adalah <code>nama.tailnet-xxxx.ts.net</code>, dan kamu cukup mengetik namanya saja karena suffix otomatis ditambahkan. Ada juga "split DNS": query untuk domain internal bisa diarahkan ke DNS server milikmu, sisanya tetap normal.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 7. ACL ============ -->
+  <section id="acl">
+    <div class="wrap">
+      <div class="sechead"><span class="secnum">07</span><h2>Policy: siapa boleh ke siapa</h2></div>
+      <p class="sub">Policy dievaluasi <strong>default-deny</strong>: yang tidak tercakup aturan otomatis ditolak. Tapi hati-hati — tailnet yang baru dibuat dikirim dengan satu aturan <em>izinkan semua</em> (<code>*</code> → <code>*:*</code>). Hapus aturan itu kalau mau benar-benar tertutup.</p>
+
+      <div class="sim">
+        <div class="sim-bar">
+          <span class="sim-tag">Simulasi 7 — evaluator ACL</span>
+          <span class="verdict allow" id="aclVerdict" role="status" aria-live="polite">allow</span>
+        </div>
+        <div class="sim-body">
+          <div class="grid g2" style="margin-bottom:16px">
+            <label class="fld">Sumber
+              <select id="aclSrc">
+                <option value="laptop-kerja@example.com">laptop-kerja@example.com</option>
+                <option value="hp-android@example.com">hp-android@example.com</option>
+                <option value="admin@example.com">admin@example.com</option>
+                <option value="tag:admin">tag:admin (perangkat ber-tag)</option>
+                <option value="tamu@example.com">tamu@example.com</option>
+              </select>
+            </label>
+            <label class="fld">Tujuan
+              <select id="aclDst">
+                <option value="server-homelab">server-homelab</option>
+                <option value="nas">nas</option>
+                <option value="hp-android">hp-android</option>
+                <option value="tag:server">tag:server (semua server)</option>
+              </select>
+            </label>
+            <label class="fld">Port
+              <select id="aclPort">
+                <option value="22">22 (SSH)</option>
+                <option value="443">443 (HTTPS)</option>
+                <option value="445">445 (SMB)</option>
+                <option value="80">80 (HTTP)</option>
+              </select>
+            </label>
+          </div>
+          <p class="sim-note" style="margin:0 0 14px;max-width:74ch">Di Tailscale, tiap entri <code>dst</code> ditulis <code>host:port</code> — misalnya <code>server-homelab:22,443</code> atau <code>tag:server:*</code>. Daftar ini adalah identitas yang bisa dipakai di <code>src</code>: user dan tag. Perangkat ber-tag dimiliki oleh tag-nya, bukan oleh user, jadi keduanya tidak digabung. Di contoh ini <code>tag:server</code> berisi <code>server-homelab</code>.</p>
+          <label class="fld"><span>Policy file (HuJSON — boleh ada komentar <code>//</code>)</span>
+            <textarea id="aclPolicy" rows="16" spellcheck="false">{
+  // Policy dievaluasi default-deny: yang tidak cocok ditolak.
+  // (Tailnet baru biasanya dikirim dengan satu aturan izinkan-semua
+  //  "src": ["*"], "dst": ["*:*"] — hapus kalau mau tertutup.)
+  "tagOwners": {
+    "tag:server": ["admin@example.com"],
+    "tag:admin": ["admin@example.com"]
+  },
+  "acls": [
+    {
+      "action": "accept",
+      "src": ["laptop-kerja@example.com"],
+      "dst": ["server-homelab:22,443"]
+    },
+    {
+      "action": "accept",
+      "src": ["tag:admin"],
+      "dst": ["tag:server:*"]
+    },
+    {
+      "action": "accept",
+      "src": ["hp-android@example.com"],
+      "dst": ["nas:445"]
+    }
+  ]
+}</textarea>
+          </label>
+          <p class="sim-note" id="aclNote" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <div class="grid g2">
+        <div class="card"><h3>Kenapa policy, bukan firewall</h3><p>Policy Tailscale ditekan ke tiap perangkat. Perangkatnya sendiri yang menolak paket yang tidak diizinkan, jadi tidak butuh server di tengah untuk menyaring.</p></div>
+        <div class="card"><h3>Tag</h3><p>Perangkat "service" biasanya tidak dimiliki satu orang. Tag memberi identitas pada perangkat, bukan pada pengguna, dan tag punya pemilik yang harus dideklarasikan di <code>tagOwners</code>.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 8. ROUTING ============ -->
+  <section id="routing">
+    <div class="wrap">
+      <div class="sechead"><span class="secnum">08</span><h2>Exit node &amp; subnet router</h2></div>
+      <p class="sub">Dua fitur ini yang paling sering diminta orang setelah VPN-nya jalan. Bedanya satu kalimat: <em>exit node</em> mengubah jalur keluar internetmu; <em>subnet router</em> membuka jaringan lain yang tidak bisa dipasangi Tailscale.</p>
+
+      <div class="sim">
+        <div class="sim-bar">
+          <span class="sim-tag">Simulasi 8 — pilih skenario</span>
+          <div class="seg" role="group" aria-label="Skenario routing">
+            <button type="button" data-route="none" aria-pressed="true">Internet biasa</button>
+            <button type="button" data-route="exit" aria-pressed="false">Lewat exit node</button>
+            <button type="button" data-route="subnet" aria-pressed="false">Ke LAN 192.168.1.0/24</button>
+            <button type="button" data-route="denied" aria-pressed="false">Rute belum di-approve</button>
+          </div>
+        </div>
+        <div class="sim-body">
+          <svg viewBox="0 0 800 230" role="img" aria-label="Diagram routing exit node dan subnet router">
+            <g data-path="none">
+              <path class="link on" d="M160,105 C300,40 480,26 640,44"/>
+              <circle class="pkt" r="3.5"><animateMotion dur="1s" repeatCount="indefinite" path="M160,105 C300,40 480,26 640,44"/></circle>
+            </g>
+            <g data-path="exit">
+              <path class="link on" d="M160,96 C220,64 280,50 330,44"/>
+              <path class="link on" d="M470,44 C530,52 590,60 640,66"/>
+              <circle class="pkt" r="3.5"><animateMotion dur="1.1s" repeatCount="indefinite" path="M160,96 C220,64 280,50 330,44"/></circle>
+              <circle class="pkt" r="3.5"><animateMotion dur="1.1s" begin=".55s" repeatCount="indefinite" path="M470,44 C530,52 590,60 640,66"/></circle>
+            </g>
+            <g data-path="subnet">
+              <path class="link on" d="M160,120 C220,158 280,170 330,174"/>
+              <path class="link on" d="M470,174 C530,174 590,174 640,174"/>
+              <circle class="pkt" r="3.5"><animateMotion dur="1.1s" repeatCount="indefinite" path="M160,120 C220,158 280,170 330,174"/></circle>
+              <circle class="pkt" r="3.5"><animateMotion dur="1.1s" begin=".55s" repeatCount="indefinite" path="M470,174 C530,174 590,174 640,174"/></circle>
+            </g>
+            <g data-path="denied">
+              <path class="link dim" d="M160,120 C220,158 280,170 330,174"/>
+              <text x="400" y="150" text-anchor="middle" style="fill:#fb7185">paket ditolak — rute tidak di-approve</text>
+            </g>
+
+            <rect x="40" y="80" width="120" height="60" rx="10" fill="rgba(var(--accent-rgb),.14)" style="stroke:var(--accent)"/>
+            <text class="lbl" x="100" y="105" text-anchor="middle">laptop kamu</text><text class="ip" x="100" y="122" text-anchor="middle">100.64.0.1</text>
+
+            <rect x="330" y="18" width="140" height="52" rx="10" stroke="rgba(var(--fg-rgb),.18)" style="fill:var(--box)"/>
+            <text class="lbl" x="400" y="40" text-anchor="middle">exit node</text><text x="400" y="57" text-anchor="middle">di Jerman</text>
+
+            <rect x="330" y="150" width="140" height="52" rx="10" stroke="rgba(var(--fg-rgb),.18)" style="fill:var(--box)"/>
+            <text class="lbl" x="400" y="172" text-anchor="middle">subnet router</text><text x="400" y="189" text-anchor="middle">di kantor</text>
+
+            <rect x="640" y="20" width="130" height="52" rx="10" stroke="rgba(var(--fg-rgb),.14)" style="fill:var(--box2)"/>
+            <text class="lbl" x="705" y="42" text-anchor="middle">internet</text><text x="705" y="59" text-anchor="middle">situs publik</text>
+
+            <rect x="640" y="148" width="130" height="52" rx="10" stroke="rgba(var(--fg-rgb),.14)" style="fill:var(--box2)"/>
+            <text class="lbl" x="705" y="170" text-anchor="middle">192.168.1.10</text><text x="705" y="187" text-anchor="middle">printer LAN</text>
+          </svg>
+          <p class="sim-note" id="routeNote" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <div class="sim" style="background:var(--card)">
+        <div class="sim-bar"><span class="sim-tag">Contoh perintah</span></div>
+        <div class="sim-body" style="padding-top:0">
+<pre class="cmd"><span class="c"># sisi server: jadikan perangkat ini exit node</span>
+sudo tailscale up --advertise-exit-node
+<span class="c"># lalu setujui di admin console → Machines → Edit route settings</span>
+
+<span class="c"># sisi server: jadikan perangkat ini subnet router untuk LAN kantor</span>
+sudo tailscale up --advertise-routes=192.168.1.0/24
+
+<span class="c"># di Linux, server yang meneruskan trafik butuh IP forwarding</span>
+<span class="c"># (exit node juga butuh masquerade/NAT, mis. ufw route allow atau iptables MASQUERADE)</span>
+echo 'net.ipv4.ip_forward=1' | sudo tee -a /etc/sysctl.d/99-tailscale.conf
+sudo sysctl --system
+
+<span class="c"># sisi klien: pakai exit node itu untuk semua trafik internet</span>
+sudo tailscale up --exit-node=100.64.0.7 --exit-node-allow-lan-access=true</pre>
+          <p class="sim-note">Rute yang diiklankan <strong>tidak langsung aktif</strong>. Pemilik tailnet harus menyetujuinya di admin console. Ini pengaman penting: satu node tidak bisa tiba-tiba mengaku sebagai seluruh internet.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 9. SERVE ============ -->
+  <section id="serve">
+    <div class="wrap">
+      <div class="sechead"><span class="secnum">09</span><h2>Menyajikan web ke tailnet</h2></div>
+      <p class="sub">Setelah perangkat saling terhubung, pertanyaan berikutnya: bagaimana membuka file atau aplikasi dari perangkat lain — di browser HP, tanpa membuka port ke internet. Ada dua bentuk yang hampir selalu dipakai.</p>
+
+      <div class="grid g2">
+        <div class="card"><h3>Situs statis</h3><p>Isi folder langsung dari disk: HTML, gambar, PDF. Cocok untuk dokumentasi, laporan, atau prototipe yang cuma perlu bisa dibuka dari perangkatmu sendiri.</p></div>
+        <div class="card"><h3>Aplikasi web di sebuah port</h3><p>Proses yang sudah jalan di localhost — Grafana, Jupyter, dev server di port 3000 — diproxy ke HTTPS tailnet. Aplikasinya tidak perlu diubah sama sekali.</p></div>
+      </div>
+
+      <h3>Alur kerja: aplikasi web di port 3000</h3>
+<pre class="cmd"><span class="c"># 1. pastikan aplikasimu memang jalan di localhost</span>
+curl -I http://127.0.0.1:3000
+
+<span class="c"># 2. sajikan ke tailnet — HTTPS terpasang otomatis, tidak perlu sertifikat sendiri</span>
+tailscale serve --bg 3000
+
+<span class="c"># 3. cek apa yang sedang disajikan</span>
+tailscale serve status
+<span class="c">#   https://laptop.tailxxxx.ts.net (tailnet only)</span>
+<span class="c">#   |-- / proxy http://127.0.0.1:3000</span>
+
+<span class="c"># 4. buka dari HP yang Tailscale-nya aktif, lalu matikan kalau sudah selesai</span>
+tailscale serve --https=443 off</pre>
+
+      <h3>Alur kerja: situs statis dari folder</h3>
+<pre class="cmd"><span class="c"># satu folder, disajikan di root</span>
+sudo tailscale serve --bg /Users/kamu/site
+
+<span class="c"># atau di subpath, kalau root sudah dipakai aplikasi lain</span>
+sudo tailscale serve --bg --set-path /modul /Users/kamu/site
+
+<span class="c"># beberapa layanan dalam satu host: satu set-path untuk masing-masing</span>
+tailscale serve --bg --set-path /grafana 3000
+sudo tailscale serve --bg --set-path /modul /Users/kamu/site</pre>
+      <p class="sim-note">Menyajikan file dari disk butuh <strong>root</strong> karena prosesnya membaca file lokal. Kalau CLI-mu berjalan sebagai user biasa, perintahnya menolak dengan pesan <code>must be root to serve a path or Unix socket</code>. Mem-proxy port tidak butuh root.</p>
+
+      <div class="sim" id="simServe">
+        <div class="sim-bar">
+          <span class="sim-tag">Simulasi 9 — pembuat perintah</span>
+          <div class="seg" role="group" aria-label="Jenis target">
+            <button type="button" data-serve="port" aria-pressed="true">Aplikasi di port</button>
+            <button type="button" data-serve="folder" aria-pressed="false">Folder statis</button>
+            <button type="button" data-serve="socket" aria-pressed="false">Unix socket</button>
+          </div>
+        </div>
+        <div class="sim-body">
+          <div class="grid g2" style="margin-bottom:16px">
+            <label class="fld">Port aplikasi
+              <input type="text" id="servePort" value="3000" inputmode="numeric" autocomplete="off">
+            </label>
+            <label class="fld">Path publik
+              <input type="text" id="servePath" value="/" autocomplete="off">
+            </label>
+            <label class="fld">Folder (target statis)
+              <input type="text" id="serveFolder" value="/srv/www/site" autocomplete="off">
+            </label>
+            <label class="fld">Siapa yang boleh membuka
+              <select id="serveScope">
+                <option value="serve">tailnet saja — tailscale serve</option>
+                <option value="funnel">internet publik — tailscale funnel</option>
+              </select>
+            </label>
+          </div>
+          <pre class="cmd" id="serveCmd"></pre>
+          <button class="btn sm" type="button" id="serveCopy">Salin perintah</button>
+          <p class="sim-note" id="serveNote" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <div style="overflow-x:auto;margin-top:26px">
+      <table class="t">
+        <caption class="sr-only">Tiga bentuk target yang bisa disajikan Tailscale Serve beserta contoh perintahnya</caption>
+        <thead><tr><th>Target</th><th>Contoh perintah</th><th>Kapan dipakai</th></tr></thead>
+        <tbody>
+          <tr><td>Port lokal</td><td><code>tailscale serve --bg 3000</code></td><td>Aplikasi yang sudah jalan di localhost.</td></tr>
+          <tr><td>File / folder</td><td><code>sudo tailscale serve --bg /srv/site</code></td><td>Konten statis, tanpa proses apa pun.</td></tr>
+          <tr><td>Unix socket</td><td><code>tailscale serve --bg unix:/tmp/app.sock</code></td><td>Aplikasi yang mendengarkan di socket, bukan TCP.</td></tr>
+          <tr><td>App HTTPS self-signed</td><td><code>tailscale serve --bg https+insecure://localhost:8443</code></td><td>Aplikasi yang sudah punya TLS tapi sertifikatnya belum dipercaya.</td></tr>
+        </tbody>
+      </table>
+      </div>
+
+      <div class="grid g2" style="margin-top:26px">
+        <div class="card"><h3>Serve vs Funnel</h3><p><strong>serve</strong> hanya untuk perangkat di tailnet-mu — ini bawaan dan paling aman. <strong>funnel</strong> membuka target yang sama ke internet publik lewat HTTPS. Butuh Funnel diaktifkan untuk tailnet-mu.</p></div>
+        <div class="card"><h3>Kenapa aman</h3><p>Tidak ada port yang dibuka di router dan tidak ada IP publik yang dipakai. Yang bisa membuka cuma perangkat yang lolos policy tailnet, dan jalurnya tetap terenkripsi WireGuard seperti trafik lain.</p></div>
+      </div>
+
+      <h3>Studi kasus nyata: satu mesin, dua layanan</h3>
+      <p class="sub">Ini konfigurasi yang menjalankan modul ini sendiri. Satu host menyajikan dua hal berbeda di satu nama HTTPS.</p>
+<pre class="cmd"><span class="c"># layanan 1: situs statis (modul ini) di port 8770, dipasang di root</span>
+python3 -m http.server 8770 --bind 127.0.0.1 --directory site
+tailscale serve --bg 8770
+
+<span class="c"># layanan 2: aplikasi kecil di port 8771, dipasang di /demo</span>
+python3 demo_app.py
+tailscale serve --bg --set-path /demo 8771
+
+<span class="c"># hasilnya</span>
+$ tailscale serve status
+https://jensu-macbook.tail6669e9.ts.net (tailnet only)
+|-- / proxy http://127.0.0.1:8770
+|-- /demo proxy http://127.0.0.1:8771</pre>
+
+      <div class="card" style="margin-top:16px">
+        <h3>Satu hal yang perlu kamu tahu soal --set-path</h3>
+        <p>Prefix-nya <strong>dibuang</strong> sebelum paket diteruskan ke aplikasi. Permintaan ke <code>/demo</code> sampai di aplikasi sebagai <code>/</code>, dan <code>/demo/apa/saja</code> sampai sebagai <code>/apa/saja</code>. Jadi aplikasi yang membangun URL dari path-nya sendiri (kolom root_url di Grafana, <code>basePath</code> di Next.js) tetap harus dikonfigurasi untuk prefix itu — Tailscale tidak mengubah HTML atau header keluaran aplikasimu.</p>
+      </div>
+
+      <p class="sim-note">Tiga hal yang sering bikin bingung: (1) aplikasi harus mendengarkan di <code>127.0.0.1</code> atau <code>0.0.0.0</code> — port itu yang di-proxy; (2) satu host bisa menyajikan banyak layanan, tapi tiap layanan perlu <code>--set-path</code> yang berbeda karena root hanya bisa dipakai sekali; (3) <code>tailscale serve status</code> adalah cara tercepat memastikan konfigurasi yang berlaku, bukan yang kamu kira.</p>
+    </div>
+  </section>
+
+  <!-- ============ 10. KIRIM FILE ============ -->
+  <section id="file">
+    <div class="wrap">
+      <div class="sechead"><span class="secnum">10</span><h2>Mengirim file antar perangkat</h2></div>
+      <p class="sub">Tailscale tidak menciptakan protokol file baru — ia hanya memberi jalan. Jadi pilihannya adalah alat yang sudah kamu kenal, dengan jaminan tidak ada port terbuka dan jalurnya terenkripsi.</p>
+
+      <div class="grid g2">
+        <div class="card"><h3>Taildrop</h3><p>Bawaan Tailscale, seperti AirDrop lintas OS: <code>tailscale file cp laporan.pdf hp-android:</code> Paling cepat untuk satu atau beberapa file.</p></div>
+        <div class="card"><h3>rsync lewat Tailscale SSH</h3><p>Untuk folder besar dan banyak file. Bisa disambung kalau putus, dan tidak butuh aplikasi apa pun di sisi penerima.</p></div>
+        <div class="card"><h3>HTTP sementara</h3><p>Folder langsung bisa diunduh dari browser: <code>python3 -m http.server 8000</code> lalu <code>tailscale serve --bg 8000</code>.</p></div>
+        <div class="card"><h3>Syncthing</h3><p>Kalau yang kamu mau bukan "kirim sekali" melainkan "selalu sama". Tailscale menggantikan bagian yang biasanya bikin repot: menemukan alamat peer.</p></div>
+      </div>
+
+      <div class="sim" id="simFile">
+        <div class="sim-bar">
+          <span class="sim-tag">Simulasi 10 — pilih cara</span>
+          <div class="seg" role="group" aria-label="Skenario pengiriman file">
+            <button type="button" data-file="taildrop" aria-pressed="true">1 file ke HP</button>
+            <button type="button" data-file="rsync" aria-pressed="false">folder besar ke server</button>
+            <button type="button" data-file="http" aria-pressed="false">unduh lewat browser</button>
+            <button type="button" data-file="sync" aria-pressed="false">folder selalu sinkron</button>
+            <button type="button" data-file="smb" aria-pressed="false">folder LAN tanpa Tailscale</button>
+          </div>
+        </div>
+        <div class="sim-body">
+          <pre class="cmd" id="fileCmd"></pre>
+          <p class="sim-note" id="fileNote" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h3>Contoh nyata dari mesin ini</h3>
+        <pre class="cmd">$ tailscale status | grep poco
+100.125.115.64  poco-m4-pro  aji.daryanto@  android  active; direct 192.168.1.35:36840
+
+$ tailscale file cp catatan-taildrop.txt poco-m4-pro:
+<span class="c"># berhasil, tanpa keluaran apa pun — di HP muncul notifikasi</span>
+
+$ tailscale file cp catatan-taildrop.txt poco-m4-pro
+final argument to 'tailscale file cp' must end in colon</pre>
+        <pre class="cmd">$ tailscale file get ~/Downloads   <span class="c"># macOS + daemon CLI: tarik file yang dikirim dari HP</span>
+$ ls -lt ~/Downloads | head -1
+-rw-r--r--@ 1 jensu  staff  15722896 Dec 29 10:44 VID-20261229-WA0001.mp4</pre>
+        <p class="sim-note">Arah sebaliknya: HP bilang "terkirim", tapi di Mac belum ada file apa pun. Di mesin ini Tailscale berjalan sebagai daemon CLI, bukan <em>Tailscale.app</em>, jadi file menunggu di inbox sampai kamu menariknya dengan <code>tailscale file get</code>. Setelah itu baru muncul di Downloads.</p>
+        <p class="sim-note">Perhatikan kata <code>direct</code> di baris status: file tadi dikirim langsung ke 192.168.1.35, bukan lewat relay. Kalau di situ tertulis <code>relay</code>, file tetap sampai, hanya saja jalurnya memutar lewat DERP — dan itu terasa jauh lebih lambat untuk file besar.</p>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h3>Supaya terima otomatis: <code>--loop</code></h3>
+        <pre class="cmd">tailscale file get --loop --conflict rename ~/Downloads</pre>
+        <p>Daripada memanggil <code>file get</code> tiap kali, biarkan satu proses menjaga inbox: dengan <code>--loop</code> ia menerima file begitu tiba. <code>--conflict</code> menentukan nasib nama yang sudah ada: <code>skip</code> (bawaan, file dibiarkan di inbox dan muncul galat), <code>overwrite</code>, atau <code>rename</code> — yang terakhir paling aman untuk mengirim file berulang dengan nama sama.</p>
+        <p class="sim-note">Di macOS, proses ini bisa ditaruh sebagai LaunchAgent agar hidup lagi setiap login — itulah cara menyamai perilaku Tailscale.app tanpa memasang aplikasi GUI-nya. Sudah diuji: file 1,2 MB yang dikirim dari HP mendarat sendiri di <code>~/Downloads</code>, tanpa satu perintah pun dijalankan di Mac.</p>
+      </div>
+
+      <h3>Batas Taildrop yang perlu diketahui</h3>
+      <ul class="plain">
+        <li>Kedua perangkat harus sedang menjalankan Tailscale. Kalau penerima sedang offline, file menunggu sampai ia kembali online.</li>
+        <li><strong>Tidak bisa ke/dari node ber-tag.</strong> Server yang dipasangi tag (mis. subnet router) tidak menerima Taildrop — pakai rsync untuk itu.</li>
+        <li>Diperlukan titik dua di belakang nama tujuan: <code>nama-perangkat:</code>. Tanpa itu, argumennya dibaca sebagai nama file.</li>
+        <li>Di Linux, mengambil file butuh <code>sudo</code> karena <code>tailscaled</code> berjalan sebagai root: <code>sudo tailscale file get .</code></li>
+        <li>Di Windows file masuk ke folder <code>Downloads</code>; di Android/iOS muncul sebagai notifikasi dan tersimpan di aplikasi Files.</li>
+        <li>Di macOS, hanya aplikasi <em>Tailscale.app</em> yang menaruh file otomatis di <code>Downloads</code>. Kalau Tailscale dijalankan sebagai daemon CLI (<code>tailscaled</code>), file tertahan di inbox dan harus ditarik: <code>tailscale file get ~/Downloads</code>.</li>
+        <li>Transfer yang terputus bisa dilanjutkan otomatis sekitar satu jam setelah gagal — kecuali saat penerimanya macOS atau iOS.</li>
+        <li>Taildrop tidak tunduk pada aturan ACL: perangkat yang kamu login bisa saling mengirim file meski policy membatasi lalu lintas lainnya.</li>
+      </ul>
+
+      <div style="overflow-x:auto;margin-top:26px">
+      <table class="t">
+        <caption class="sr-only">Perbandingan cara mengirim file antar perangkat lewat tailnet</caption>
+        <thead><tr><th>Cara</th><th>Perintah inti</th><th>Paling cocok untuk</th><th>Hati-hati</th></tr></thead>
+        <tbody>
+          <tr><td>Taildrop</td><td><code>tailscale file cp f.pdf hp:</code></td><td>Satu–beberapa file, cepat, tanpa setup.</td><td>Tidak untuk node ber-tag; manual, bukan sinkron.</td></tr>
+          <tr><td>rsync / scp</td><td><code>rsync -avzP src/ host:~/</code></td><td>Folder besar, banyak file, ingin bisa dilanjutkan.</td><td>Butuh SSH aktif di tujuan.</td></tr>
+          <tr><td>HTTP + serve</td><td><code>tailscale serve --bg 8000</code></td><td>Penerima cuma punya browser.</td><td>Jangan pakai <code>funnel</code> untuk file pribadi.</td></tr>
+          <tr><td>Syncthing</td><td>jalankan di kedua node</td><td>Dua arah, berkelanjutan.</td><td>Dua kali enkripsi, dan tiap node perlu dikonfigurasi.</td></tr>
+          <tr><td>SMB / NFS</td><td><code>smb://192.168.1.10/share</code></td><td>Data yang ada di jaringan lokal tanpa Tailscale.</td><td>Perlu subnet router, dan share jangan dibuka ke internet.</td></tr>
+        </tbody>
+      </table>
+      </div>
+
+      <h3>Empat hal yang membuat transfer terasa cepat</h3>
+      <ul class="plain">
+        <li><strong>Cek jalurnya dulu.</strong> <code>tailscale ping server-homelab</code>: kalau jawabannya <code>via DERP</code> terus-menerus, kecepatan dihitung dari relay, bukan dari koneksi tebalkan. Bereskan NAT-nya atau pakai peer relay sebelum menyalahkan rsync.</li>
+        <li><strong>Jangan mengompres yang sudah terkompresi.</strong> <code>-z</code> berguna untuk kode dan teks; untuk video, zip, atau foto justru membuang CPU.</li>
+        <li><strong>Pakai <code>-P</code>.</strong> Di rsync, <code>-P</code> = progress + bisa dilanjutkan. Untuk transfer yang lama, jalankan di <code>tmux</code> atau <code>screen</code> supaya tidak ikut mati saat terminal tertutup.</li>
+        <li><strong>Ketahui batasnya.</strong> Tailscale tidak mempercepat link-mu: throughput ditentukan oleh jaringan di antara dua perangkat. Yang dihilangkan Tailscale adalah hambatan setup-nya, bukan hambatan fisiknya.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ============ 11. SSH ============ -->
+  <section id="ssh">
+    <div class="wrap">
+      <div class="sechead"><span class="secnum">11</span><h2>Tailscale SSH: masuk ke server tanpa kunci</h2></div>
+      <p class="sub">SSH biasa berarti kamu menyalin kunci publik ke tiap mesin dan membuka port 22. Tailscale SSH memindahkan keputusan "siapa boleh masuk sebagai user apa" ke policy tailnet — satu tempat, berlaku untuk semua mesin.</p>
+
+      <ul class="plain">
+        <li><strong>Di server.</strong> <code>sudo tailscale up --ssh</code> — mulai saat itu Tailscale yang melayani SSH, bukan sshd.</li>
+        <li><strong>Dari laptop.</strong> <code>tailscale ssh ubuntu@server-homelab</code> — tanpa <code>-i</code>, tanpa menyalin kunci.</li>
+        <li><strong>Di policy.</strong> Tambahkan blok <code>ssh</code>. Tanpa aturan itu, tidak ada yang boleh masuk.</li>
+        <li><strong>Opsional.</strong> Ganti <code>action</code> jadi <code>check</code> kalau ingin diminta verifikasi ulang berkala.</li>
+      </ul>
+
+      <pre class="cmd">{
+  "ssh": [
+    {
+      "action": "accept",
+      "src": ["autogroup:member"],
+      "dst": ["tag:server"],
+      "users": ["ubuntu", "root"]
+    },
+    {
+      "action": "check",
+      "src": ["autogroup:member"],
+      "dst": ["tag:server"],
+      "users": ["root"],
+      "checkPeriod": "12h"
+    }
+  ]
+}</pre>
+
+      <div class="sim" id="simSsh">
+        <div class="sim-bar">
+          <span class="sim-tag">Simulasi 11 — pilih pendekatan</span>
+          <div class="seg" role="group" aria-label="Pilihan pendekatan SSH">
+            <button type="button" data-ssh="ts" aria-pressed="true">server baru, ingin cepat</button>
+            <button type="button" data-ssh="check" aria-pressed="false">minta verifikasi ulang</button>
+            <button type="button" data-ssh="open" aria-pressed="false">butuh OpenSSH penuh</button>
+          </div>
+        </div>
+        <div class="sim-body">
+          <pre class="cmd" id="sshCmd"></pre>
+          <p class="sim-note" id="sshNote" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <div class="grid g2" style="margin-top:26px">
+        <div class="card"><h3>Yang diatur policy, bukan authorized_keys</h3><p>Aturan <code>ssh</code> menentukan sumber, tujuan, dan nama user di server. Aturan <code>check</code> selalu dievaluasi lebih dulu daripada <code>accept</code>, apa pun urutannya di file.</p></div>
+        <div class="card"><h3>Keduanya bisa hidup berdampingan</h3><p>OpenSSH tetap mendengarkan port 22 di alamat 100.x. Kalau Tailscale SSH tidak mendukung hal khusus yang kamu butuhkan, <code>ssh ubuntu@server-homelab</code> biasa tetap jalan.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 12. DIAGNOSA ============ -->
+  <section id="diagnosa">
+    <div class="wrap">
+      <div class="sechead"><span class="secnum">12</span><h2>Kalau bermasalah: baca gejalanya</h2></div>
+      <p class="sub">Empat perintah ini menjawab hampir semua pertanyaan: <code>tailscale status</code> (siapa sedang online dan lewat apa), <code>tailscale netcheck</code> (kondisi NAT dan DERP), <code>tailscale ping &lt;host&gt;</code> (jalur ke satu peer), <code>tailscale dns status</code> (forwarder dan MagicDNS).</p>
+
+      <div class="sim" id="simDiag">
+        <div class="sim-bar">
+          <span class="sim-tag">Simulasi 12 — pilih gejala</span>
+          <div class="seg" role="group" aria-label="Gejala masalah">
+            <button type="button" data-diag="deny" aria-pressed="true">tidak bisa diakses</button>
+            <button type="button" data-diag="relay" aria-pressed="false">selalu lewat relay</button>
+            <button type="button" data-diag="dns" aria-pressed="false">nama pendek gagal</button>
+            <button type="button" data-diag="route" aria-pressed="false">subnet tidak jalan</button>
+            <button type="button" data-diag="file" aria-pressed="false">file tidak sampai</button>
+          </div>
+        </div>
+        <div class="sim-body">
+          <pre class="cmd" id="diagCmd"></pre>
+          <p class="sim-note" id="diagNote" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <div class="grid g2" style="margin-top:26px">
+        <div class="card"><h3>Urutan yang menyelamatkan waktu</h3><p>Selalu mulai dari <code>tailscale status</code>: apakah perangkatnya online, dan tertulis <code>direct</code> atau <code>relay</code>. Baru setelah itu menebak ACL, DNS, atau aplikasi.</p></div>
+        <div class="card"><h3>Kalau tetap buntu: <code>bugreport</code></h3><p><code>tailscale bugreport</code> mencetak sebuah ID pendek yang bisa dilampirkan ke laporan atau dicari di log. Ia tidak mengirim apa pun dengan sendirinya.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 9. PERINTAH ============ -->
+  <section id="perintah">
+    <div class="wrap">
+      <div class="sechead"><span class="secnum">13</span><h2>Perintah yang benar-benar dipakai</h2></div>
+      <p class="sub">Dua belas perintah ini menutup 95% kebutuhan sehari-hari.</p>
+
+      <div class="card" style="padding:0">
+        <div style="overflow-x:auto">
+        <table class="t">
+          <caption class="sr-only">Dua belas perintah Tailscale CLI yang paling sering dipakai beserta kegunaannya</caption>
+          <thead><tr><th>Perintah</th><th>Gunanya</th></tr></thead>
+          <tbody>
+            <tr><td><code>tailscale up</code></td><td>Masuk ke tailnet. Tambahkan <code>--ssh</code>, <code>--advertise-routes=...</code>, atau <code>--exit-node=...</code> sesuai kebutuhan.</td></tr>
+            <tr><td><code>tailscale status</code></td><td>Daftar peer. Kalau barisnya berakhir <code>direct</code>, jalurnya langsung. Kalau <code>relay "fra"</code>, artinya lewat DERP di Frankfurt.</td></tr>
+            <tr><td><code>tailscale ping &lt;nama&gt;</code></td><td>Cek jalur ke satu peer. Hasil pertama bisa lewat DERP, baris berikutnya <code>pong via 1.2.3.4:41641</code> = sudah langsung.</td></tr>
+            <tr><td><code>tailscale dns status</code></td><td>Memeriksa forwarder DNS dan apakah MagicDNS benar-benar berlaku di mesin ini.</td></tr>
+            <tr><td><code>tailscale netcheck</code></td><td>Laporan NAT: tipe NAT, port mapping, region DERP terdekat, apakah IPv6 tersedia.</td></tr>
+            <tr><td><code>tailscale ip -4</code></td><td>Alamat 100.x perangkat ini.</td></tr>
+            <tr><td><code>tailscale ssh user@host</code></td><td>SSH tanpa kunci SSH, autentikasinya dari identitas tailnet.</td></tr>
+            <tr><td><code>tailscale serve</code></td><td>Buka layanan lokal ke perangkat lain di tailnet (HTTPS, hanya internal).</td></tr>
+            <tr><td><code>tailscale funnel</code></td><td>Sama seperti serve, tapi bisa diakses publik dari internet.</td></tr>
+            <tr><td><code>tailscale down</code></td><td>Putus semua koneksi Tailscale.</td></tr>
+            <tr><td><code>tailscale file cp f.pdf hp:</code></td><td>Kirim file ke perangkat lain di tailnet (Taildrop). Ambil di sisi penerima dengan <code>tailscale file get .</code></td></tr>
+            <tr><td><code>tailscale lock</code></td><td>Tailnet Lock: butuh tanda tangan kunci lain untuk mendaftarkan node baru.</td></tr>
+          </tbody>
+        </table>
+        </div>
+      </div>
+
+      <h3>Membaca <code>tailscale status</code></h3>
+<pre class="cmd">100.64.0.9   server-homelab   jensu@   linux   -
+100.64.0.4   hp-android       jensu@   android active; direct 1.2.3.4:41641, tx 9100 rx 2200
+100.64.0.7   nas              jensu@   linux   active; relay "sin", tx 1200 rx 480</pre>
+      <p class="sim-note"><code>direct</code> = jalur langsung antar perangkat. <code>relay "sin"</code> = lewat DERP Singapore, artinya NAT traversal gagal untuk pasangan ini. Datanya tetap terenkripsi sama kuatnya, hanya rutenya lebih jauh.</p>
+
+      <div class="grid g2" style="margin-top:26px">
+        <div class="card"><h3>Key expiry</h3><p>Node key kedaluwarsa setiap <strong>180 hari</strong> secara bawaan, dan perangkat harus login ulang. Ini penyebab paling umum keluhan "server tiba-tiba tidak bisa diakses". Untuk server, subnet router, atau perangkat yang sulit dijangkau, matikan key expiry di admin console.</p></div>
+        <div class="card"><h3>Device approval</h3><p>Kalau diaktifkan, perangkat baru harus disetujui admin sebelum bisa masuk. Pakai ini bersama key expiry kalau tailnet-mu berisi perangkat yang tidak kamu pegang sendiri.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 10. KUIS ============ -->
+  <section id="kuis">
+    <div class="wrap">
+      <div class="sechead"><span class="secnum">14</span><h2>Cek pemahaman</h2></div>
+      <p class="sub">Dua belas pertanyaan. Jawaban yang salah akan langsung dijelaskan — itu bagian yang paling berguna.</p>
+      <div id="quiz"></div>
+      <p class="sim-note" id="quizScore" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <!-- ============ GLOSARIUM ============ -->
+  <section id="glosarium">
+    <div class="wrap">
+      <div class="sechead"><span class="secnum">15</span><h2>Glosarium singkat</h2></div>
+      <div class="grid g2">
+        <div class="card"><h3>DERP</h3><p>Designated Encrypted Relay for Packets. Server relay milik Tailscale. Meneruskan paket yang sudah terenkripsi dan membantu dua perangkat menemukan alamat satu sama lain.</p></div>
+        <div class="card"><h3>Coordination service</h3><p>Otak di control plane. Mengelola identitas, peta jaringan, kunci publik, policy. Bukan tempat data mengalir.</p></div>
+        <div class="card"><h3>Netmap</h3><p>Peta jaringan yang dikirim ke tiap perangkat: daftar peer, kunci publiknya, alamat publik yang teramati, region DERP, dan hasil evaluasi policy.</p></div>
+        <div class="card"><h3>Node key</h3><p>Kunci WireGuard per perangkat. Kunci privat tidak pernah meninggalkan perangkat. Terpisah dari <em>machine key</em>, yang mengidentifikasi perangkat ke coordination service.</p></div>
+        <div class="card"><h3>Tailnet Lock</h3><p>Lapisan tambahan: node baru harus ditandatangani kunci perangkat lain yang sudah dipercaya. Melindungi dari koordinasi yang disusupi.</p></div>
+        <div class="card"><h3>Peer relay</h3><p>Alternatif DERP: perangkat milikmu sendiri yang bertindak sebagai relay, dipakai lebih dulu sebelum turun ke DERP.</p></div>
+        <div class="card"><h3>Auth key</h3><p>Kunci untuk mendaftarkan perangkat tanpa login interaktif — dipakai saat provisioning server atau container.</p></div>
+        <div class="card"><h3>Taildrop</h3><p>Kirim file antar perangkat lewat tailnet, seperti AirDrop tapi lintas OS. Perintahnya <code>tailscale file cp file.pdf perangkat:</code>. Tidak bisa ke node ber-tag.</p></div>
+        <div class="card"><h3>Serve</h3><p>Menyajikan file, folder, atau aplikasi yang jalan di localhost ke perangkat lain <em>di dalam</em> tailnet, lewat HTTPS otomatis. Diatur dengan <code>tailscale serve</code>.</p></div>
+        <div class="card"><h3>MagicDNS</h3><p>Nama pendek untuk tiap perangkat (mis. <code>server-homelab</code>) yang diselesaikan otomatis, jadi kamu tidak perlu menghafal alamat 100.x.</p></div>
+        <div class="card"><h3>Exit node</h3><p>Perangkat yang menerima <em>seluruh</em> lalu lintas internetmu lalu meneruskannya keluar. Dipakai untuk keluar lewat jaringan tertentu.</p></div>
+        <div class="card"><h3>Subnet router</h3><p>Perangkat yang mengiklankan satu subnet LAN ke tailnet, sehingga perangkat lain bisa menjangkau mesin di LAN itu tanpa memasang Tailscale di tiap mesin.</p></div>
+        <div class="card"><h3>Tailscale SSH</h3><p>SSH yang diautentikasi identitas tailnet dan policy, bukan kunci di <code>authorized_keys</code>. Dinyalakan dengan <code>tailscale up --ssh</code>.</p></div>
+        <div class="card"><h3>Funnel</h3><p>Versi publik dari Serve: target yang sama dibuka ke internet lewat HTTPS. Harus diaktifkan khusus untuk tailnet-mu.</p></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Modul belajar mandiri. Fakta teknis dirujuk dari dokumentasi Tailscale (control &amp; data plane, DERP, tipe NAT, enkripsi) dan blog rekayasa mereka soal NAT traversal. Angka latensi di simulasi bersifat ilustrasi, bukan hasil pengukuran.</p>
+    <p>File ini mandiri: tanpa CDN, tanpa koneksi internet, bisa dibuka langsung di browser mana pun.</p>
+  </div>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  /* animasi SVG (SMIL) tidak ikut mati oleh aturan CSS prefers-reduced-motion */
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    $$(".sim svg").forEach(function (s) { if (s.pauseAnimations) s.pauseAnimations(); });
+  }
+
+  /* ---------- 1. topologi ---------- */
+  var TOPO = {
+    classic: "Semua paket memutar ke server pusat: jarak ditempuh dua kali, dan server itu jadi satu titik gagal. Angka 100.x di diagram ini hanya label — VPN klasik biasanya memakai subnet ala 10.8.0.0/24.",
+    mesh: "Tiap perangkat punya jalur sendiri ke perangkat lain. Tidak ada perantara, jarak hanya satu kali, dan menambah perangkat tidak membebani siapa pun. Inilah yang dibangun Tailscale dengan WireGuard antar-peer."
+  };
+  var simTopo = $("#simTopo");
+  $$("#simTopo [data-topo]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      simTopo.setAttribute("data-mode", b.dataset.topo);
+      $$("#simTopo [data-topo]").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      $("#topoNote").textContent = TOPO[b.dataset.topo];
+    });
+  });
+  $("#topoNote").textContent = TOPO.classic;
+
+  /* ---------- 2. anatomi node ---------- */
+  var NODES = [
+    { name: "laptop-kerja", ip: "100.64.0.1", os: "macOS 15 · Wi-Fi kafe",
+      key: "nodekey:7d1f…a93c (publik)", tags: "—", routes: "—",
+      conn: "langsung ke server-homelab (UDP)",
+      note: "Perangkat pribadimu. Kunci privatnya tersimpan di keychain perangkat ini dan tidak pernah dikirim ke mana pun." },
+    { name: "server-homelab", ip: "100.64.0.9", os: "Debian 12 · Docker",
+      key: "nodekey:2b8e…41f0 (publik)", tags: "tag:server, tag:admin",
+      routes: "192.168.1.0/24 (subnet), 0.0.0.0/0 (exit node)",
+      conn: "langsung",
+      note: "Selain jadi node biasa, ia mengiklankan rute. Dua rutenya harus disetujui pemilik tailnet sebelum dipakai perangkat lain." },
+    { name: "hp-android", ip: "100.64.0.4", os: "Android 16 · seluler",
+      key: "nodekey:c40a…77de (publik)", tags: "—", routes: "—",
+      conn: "relay \"sin\" (DERP Singapore)",
+      note: "Sedang di jaringan seluler dengan hard NAT, jadi jalurnya turun ke relay. Kualitas enkripsinya identik — hanya rutenya lebih jauh." }
+  ];
+  function renderNode(i) {
+    var n = NODES[i];
+    $("#nodeInfo").innerHTML =
+      '<dt>hostname</dt><dd class="mono">' + n.name + '</dd>' +
+      '<dt>IP tailscale</dt><dd class="mono" style="color:var(--accent)">' + n.ip + '</dd>' +
+      '<dt>sistem</dt><dd>' + n.os + '</dd>' +
+      '<dt>kunci publik</dt><dd class="mono">' + n.key + '</dd>' +
+      '<dt>tag</dt><dd class="mono">' + n.tags + '</dd>' +
+      '<dt>rute diiklankan</dt><dd class="mono">' + n.routes + '</dd>' +
+      '<dt>koneksi kini</dt><dd class="mono">' + n.conn + '</dd>';
+    $("#nodeNote").textContent = n.note;
+  }
+  $$("#simNode [data-node]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      $$("#simNode [data-node]").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      renderNode(Number(b.dataset.node));
+    });
+  });
+  renderNode(0);
+
+  /* ---------- 3. langkah koneksi ---------- */
+  var STEPS = [
+    { c: 1, d: 0, dir: 0, note: "Tahap ini murni control plane. Tidak ada data aplikasi yang bergerak — hanya identitas dan kunci publik." },
+    { c: 1, d: 0, dir: 0, note: "Netmap diperbarui tiap ada perangkat baru, perubahan policy, atau alamat publik peer yang berubah." },
+    { c: 0.25, d: 1, dir: 0, note: "Perhatikan: trafik sudah mengalir walau jalur langsung belum ada. Sistem tidak menolak koneksi hanya karena NAT." },
+    { c: 0.25, d: 1, dir: 0.25, note: "Paket uji ini kecil dan murah. Kalau tidak ada balasan, Tailscale tidak berputar-putar — ia tetap memakai DERP." },
+    { c: 0.25, d: 0.35, dir: 1, note: "Peralihan mulus tanpa memutus koneksi. Kalau kamu pindah Wi-Fi, langkah 3–5 diulang otomatis dengan alamat baru." }
+  ];
+  var step = 1;
+  function setStep(n) {
+    step = Math.min(5, Math.max(1, n));
+    var s = STEPS[step - 1];
+    $("#gCoord").setAttribute("opacity", s.c);
+    $("#gDerp").setAttribute("opacity", s.d);
+    $("#gDirect").setAttribute("opacity", s.dir);
+    $$("#stepList li").forEach(function (li) {
+      var on = Number(li.dataset.step) === step;
+      li.classList.toggle("on", on);
+      if (on) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
+    });
+    $("#stepNote").textContent = s.note;
+    $("#stepPrev").disabled = step === 1;
+    $("#stepNext").disabled = step === 5;
+  }
+  $("#stepPrev").addEventListener("click", function () { setStep(step - 1); });
+  $("#stepNext").addEventListener("click", function () { setStep(step + 1); });
+  $$("#stepList li").forEach(function (li) {
+    li.setAttribute("role", "button");
+    li.setAttribute("tabindex", "0");
+    li.addEventListener("click", function () { setStep(Number(li.dataset.step)); });
+    li.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setStep(Number(li.dataset.step)); }
+    });
+  });
+  setStep(1);
+
+  /* ---------- 4. NAT ---------- */
+  function updateNat() {
+    var a = $("#natA").value, b = $("#natB").value;
+    var relay = (a === "hard" && b === "hard");
+    $("#natDirectPaths").setAttribute("opacity", relay ? 0.12 : 1);
+    $("#natDerpPaths").setAttribute("opacity", relay ? 1 : 0.16);
+    $("#natALabel").textContent = a === "none" ? "tanpa NAT" : (a === "easy" ? "easy NAT" : "hard NAT");
+    $("#natBLabel").textContent = b === "none" ? "tanpa NAT" : (b === "easy" ? "easy NAT" : "hard NAT");
+    $("#natPathLabel").textContent = relay ? "jalur: relay DERP (bukan langsung)" : "jalur: langsung (UDP, peer-to-peer)";
+
+    var v = $("#natVerdict");
+    v.className = "verdict " + (relay ? "deny" : "allow");
+    v.textContent = relay ? "lewat DERP" : "jalur langsung";
+
+    var why;
+    if (relay) why = "Kedua sisi mengacak port keluar, jadi tidak ada pintu yang bisa ditebak. Paket masuk lewat DERP.";
+    else if (a === "none" && b === "none") why = "Keduanya punya alamat publik. Tidak ada yang menghalangi.";
+    else if (a === "none" || b === "none") why = "Satu sisi punya alamat publik, jadi sisi yang di belakang NAT tinggal menghubunginya.";
+    else why = "Minimal satu sisi punya NAT yang mudah — ia bisa menerima koneksi masuk lewat mapping yang sudah dibuat.";
+
+    $("#natFacts").innerHTML =
+      '<dt>hasil</dt><dd class="mono">' + (relay ? "relay (DERP)" : "direct (UDP)") + '</dd>' +
+      '<dt>jarak tempuh</dt><dd>' + (relay ? "dua kali: A → relay → B" : "satu kali: A → B") + '</dd>' +
+      '<dt>latensi (ilustrasi)</dt><dd class="mono">' + (relay ? "± 48 ms" : "± 12 ms") + '</dd>' +
+      '<dt>sebabnya</dt><dd>' + why + '</dd>';
+  }
+  ["#natA", "#natB"].forEach(function (s) { $(s).addEventListener("change", updateNat); });
+  updateNat();
+
+  /* ---------- 5. pengamat ---------- */
+  var OBS = {
+    isp: { rows: [["isi paket", "tidak bisa — WireGuard terenkripsi"], ["metadata", "bisa: ke IP publik mana, berapa byte, kapan"], ["nama host / DNS", "bisa, kalau kamu memakai DNS biasa"]],
+      note: "Operator jaringan melihat pola, bukan isi. Itu sebabnya enkripsi ujung ke ujung disebut melindungi isi, bukan menyembunyikan aktivitas." },
+    derp: { rows: [["isi paket", "tidak bisa — kunci privat tidak pernah sampai ke sana"], ["metadata", "bisa: perangkat mana ke perangkat mana"], ["peran", "hanya meneruskan paket yang sudah terenkripsi"]],
+      note: "Koneksi perangkat ke DERP diautentikasi (NaCl box), jadi DERP tahu node mana yang mengirim. Isinya tetap kotak tertutup baginya." },
+    coord: { rows: [["isi paket", "tidak bisa — ia tidak ada di jalur data"], ["yang dipegang", "kunci publik, daftar node, policy"], ["metadata", "bisa: siapa terdaftar, policy apa yang berlaku"]],
+      note: "Coordination service memegang 'buku alamat' tailnet, bukan lalu lintasnya. Tailnet Lock ada untuk mengurangi risiko jika bagian ini disusupi." },
+    phys: { rows: [["isi paket", "bisa — pasti, perangkatnya miliknya"], ["kunci privat", "bisa disalin dari perangkat itu"], ["catatan", "karenanya perangkat yang hilang harus segera dihapus dari tailnet"]],
+      note: "Keamanan ujung ke ujung berhenti di perangkat yang kamu pegang sendiri. Itu batasnya, dan itu wajar." }
+  };
+  function renderObs(k) {
+    var o = OBS[k];
+    $("#obsInfo").innerHTML = o.rows.map(function (r) {
+      return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>';
+    }).join("");
+    $("#obsNote").textContent = o.note;
+  }
+  $$(".sim [data-obs]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      $$(".sim [data-obs]").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      renderObs(b.dataset.obs);
+    });
+  });
+  renderObs("isp");
+
+  /* ---------- 6. DNS ---------- */
+  var DNS = {
+    "laptop-kerja": "100.64.0.1", "server-homelab": "100.64.0.9",
+    "hp-android": "100.64.0.4", "nas": "100.64.0.2",
+    "exit-jerman": "100.64.0.7", "printer-lantai-3": "100.64.0.11"
+  };
+  function resolveDns() {
+    var raw = ($("#dnsInput").value || "server-homelab").trim().toLowerCase();
+    var host = raw.split(".")[0];
+    var out = $("#dnsOut");
+    if (DNS[host]) {
+      out.textContent = "$ tailscale dns query " + raw + "\n" +
+        host + ".tail1234.ts.net  -->  " + DNS[host] + "\n" +
+        "status: OK  (sumber: MagicDNS, sinkron dengan daftar node di tailnet)";
+    } else {
+      out.textContent = "$ tailscale dns query " + (raw || "") + "\n" +
+        "status: NXDOMAIN\n" +
+        "tidak ada node bernama '" + host + "' di tailnet ini.\n" +
+        "coba: laptop-kerja, server-homelab, hp-android, nas, exit-jerman, printer-lantai-3";
+    }
+  }
+  $("#dnsGo").addEventListener("click", resolveDns);
+  $("#dnsInput").addEventListener("keydown", function (e) { if (e.key === "Enter") resolveDns(); });
+  resolveDns();
+
+  /* ---------- 7. ACL ---------- */
+  function matchDst(spec, dst, port) {
+    var i = spec.lastIndexOf(":");
+    var target, ports;
+    if (i < 0) { target = spec; ports = "*"; }
+    else { target = spec.slice(0, i); ports = spec.slice(i + 1); }
+    if (target !== "*" && target !== dst) return false;
+    if (ports === "*") return true;
+    return ports.split(",").some(function (p) { return p.trim() === String(port); });
+  }
+  function evalAcl() {
+    var raw = $("#aclPolicy").value;
+    var clean = raw.replace(/\/\/[^\n]*/g, "").replace(/,(\s*[}\]])/g, "$1");
+    var policy;
+    try { policy = JSON.parse(clean); }
+    catch (err) {
+      $("#aclVerdict").className = "verdict deny";
+      $("#aclVerdict").textContent = "policy tidak valid";
+      $("#aclNote").textContent = "JSON-nya tidak bisa dibaca: " + err.message + ". Policy yang rusak tidak mengizinkan apa pun.";
+      return;
+    }
+    var src = $("#aclSrc").value;
+    var dst = $("#aclDst").value;
+    var port = $("#aclPort").value;
+    var sources = [src];
+    var found = -1;
+    (policy.acls || []).forEach(function (r, i) {
+      if (found !== -1 || r.action !== "accept") return;
+      var srcOk = (r.src || []).some(function (s) { return s === "*" || sources.indexOf(s) !== -1; });
+      var dstOk = (r.dst || []).some(function (d) { return matchDst(d, dst, port); });
+      if (srcOk && dstOk) found = i;
+    });
+    var v = $("#aclVerdict");
+    if (found >= 0) {
+      v.className = "verdict allow";
+      v.textContent = "allow";
+      $("#aclNote").textContent = "Diizinkan oleh aturan ke-" + (found + 1) + " di daftar acls. Di Tailscale semua aturan bersifat mengizinkan — tidak ada aturan deny. Yang tidak tercakup aturan mana pun otomatis ditolak.";
+    } else {
+      v.className = "verdict deny";
+      v.textContent = "deny";
+      $("#aclNote").textContent = "Tidak ada aturan yang cocok, jadi ditolak — begitulah cara kerjanya. Tambahkan aturan baru untuk mengizinkannya. Catatan: tailnet yang baru dibuat bawaan mengizinkan semua sampai policy-nya kamu ubah.";
+    }
+  }
+  var aclTimer = null;
+  $("#aclPolicy").addEventListener("input", function () {
+    clearTimeout(aclTimer);
+    aclTimer = setTimeout(evalAcl, 220);
+  });
+  $("#aclPolicy").addEventListener("blur", evalAcl);
+  ["#aclSrc", "#aclDst", "#aclPort"].forEach(function (s) {
+    $(s).addEventListener("change", evalAcl);
+  });
+  evalAcl();
+
+  /* ---------- 8. routing ---------- */
+  var ROUTES = {
+    none: { paths: ["none"], note: "Tanpa exit node, trafik internetmu keluar lewat Wi-Fi yang sedang kamu pakai, seperti biasa. Tailscale hanya menangani lalu lintas ke alamat 100.x dan rute yang diiklankan." },
+    exit: { paths: ["exit"], note: "Dengan exit node aktif, semua trafik ke alamat publik diarahkan ke perangkat itu lebih dulu, lalu keluar dari sana. Efeknya: alamat IP-mu di internet terlihat seperti Jerman. Ini cara mengamankan diri di Wi-Fi publik." },
+    subnet: { paths: ["subnet"], note: "Printer di 192.168.1.10 tidak bisa dipasangi Tailscale. Subnet router mengiklankan 192.168.1.0/24, dan perangkatmu bisa langsung mengetik IP-nya. Tiap node di network itu jadi tercapai tanpa aplikasi tambahan." },
+    denied: { paths: ["denied"], note: "Rute sudah diiklankan tapi belum di-approve di admin console, jadi paketmu ditolak. Rute yang diiklankan selalu berstatus 'menunggu persetujuan' — pengaman supaya satu node tidak bisa mengaku sebagai seluruh jaringan." }
+  };
+  function setRoute(k) {
+    $$(".sim [data-path]").forEach(function (g) {
+      var active = ROUTES[k].paths.indexOf(g.dataset.path) !== -1;
+      if (g.dataset.path === "denied") { g.style.display = active ? "" : "none"; return; }
+      g.setAttribute("opacity", active ? 1 : 0.1);
+    });
+    $("#routeNote").textContent = ROUTES[k].note;
+  }
+  $$(".sim [data-route]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      $$(".sim [data-route]").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      setRoute(b.dataset.route);
+    });
+  });
+  setRoute("none");
+
+  /* ---------- 9. kuis ---------- */
+  var QUIZ = [
+    { q: "Paket dari laptop-mu ke server kantor sedang mengalir lewat DERP. Siapa yang bisa membaca isinya?",
+      opts: ["Server DERP, karena ia yang meneruskan paket", "Coordination service, karena ia membagikan kunci", "Hanya dua perangkat yang sedang berkomunikasi", "Penyedia internet di antara keduanya"],
+      a: 2, why: "Paket dienkripsi WireGuard sebelum keluar dari perangkat, dan kuncinya hanya ada di dua ujung. DERP meneruskan kotak tertutup tanpa memegang kuncinya." },
+    { q: "Bila belum ada jalur langsung yang diketahui, kenapa koneksi dimulai lewat DERP?",
+      opts: ["Karena DERP adalah firewall yang memeriksa paket lebih dulu", "Karena DERP mengamati alamat publik tiap sisi, lalu jalur langsung dicoba", "Karena perangkat tidak punya kunci publik satu sama lain tanpa DERP", "Karena WireGuard tidak bisa berjalan peer-to-peer"],
+      a: 1, why: "DERP mengamati IP:port publik tiap sisi lalu meneruskannya ke sisi lain, sementara kedua sisi mencoba membentuk jalur UDP langsung. Kunci publiknya sendiri dibagikan coordination service lewat netmap. Kalau jalur langsung sudah diketahui — pernah terhubung, atau salah satu sisi punya IP publik — Tailscale bisa langsung ke sana." },
+    { q: "Kedua perangkat sama-sama di belakang symmetric (hard) NAT. Apa yang terjadi?",
+      opts: ["Koneksi gagal total", "Tetap langsung, hanya lebih lambat", "Trafik turun ke relay DERP, tetap terenkripsi", "Perangkat meminta port forwarding otomatis ke router"],
+      a: 2, why: "Hard NAT mengacak port keluar sehingga tidak ada mapping yang bisa ditebak. Tailscale turun ke DERP: lebih jauh, tetapi enkripsinya sama." },
+    { q: "Tailnet baru saja kamu buat dan policy-nya belum kamu sentuh. Perangkat yang baru didaftarkan bisa mengakses apa?",
+      opts: ["Semua perangkat lain — policy bawaan tailnet baru memang mengizinkan semua", "Tidak ada, karena default-nya tolak semua", "Hanya dirinya sendiri lewat localhost", "Belum bisa apa-apa sampai admin menulis aturan"],
+      a: 0, why: "Tailnet baru dikirim dengan satu aturan izinkan-semua: src ['*'] ke dst ['*:*']. Evaluasi policy-nya sendiri tetap default-deny (yang tidak cocok ditolak), tapi aturan bawaan itu praktis membuka segalanya — hapus kalau mau tertutup." },
+    { q: "Mana yang membuat semua trafik internetmu keluar lewat server di Jerman?",
+      opts: ["Subnet router", "Exit node", "Tailscale Funnel", "Peer relay"],
+      a: 1, why: "Exit node menerima lalu lintas 0.0.0.0/0 darimu lalu meneruskannya ke internet. Subnet router hanya membuka satu subnet tertentu." },
+    { q: "Di mana kunci privat WireGuard milik sebuah node disimpan?",
+      opts: ["Di coordination service, terenkripsi", "Di server DERP terdekat", "Hanya di perangkat itu sendiri", "Di admin console tailnet"],
+      a: 2, why: "Kunci privat tidak pernah meninggalkan perangkat. Karena itu Tailscale tidak bisa mendekripsi trafikmu walau ingin." },
+    { q: "Printer di kantor (192.168.1.10) tidak bisa dipasangi Tailscale. Bagaimana agar laptopmu bisa menjangkaunya?",
+      opts: ["Pasang exit node di jaringan kantor", "Salah satu mesin di LAN kantor jadi subnet router dan rutenya di-approve", "Pakai Tailscale Funnel", "Cukup tambahkan printer itu ke MagicDNS"],
+      a: 1, why: "Subnet router mengiklankan 192.168.1.0/24 ke tailnet, lalu pemilik tailnet menyetujuinya di admin console. Exit node mengubah jalur keluar internetmu — bukan membuka jaringan di baliknya." },
+    { q: "Kamu ingin aplikasi di port 3000 hanya bisa dibuka perangkat di tailnet-mu, lewat HTTPS. Perintahnya?",
+      opts: ["tailscale funnel --bg 3000", "tailscale serve --bg 3000", "tailscale up --advertise-routes=3000", "tailscale cert 3000"],
+      a: 1, why: "serve hanya membuka untuk tailnet; funnel membuka ke internet publik. Untuk aplikasi internal, serve sudah cukup — dan tidak ada port di router yang terbuka." },
+    { q: "Setelah tailscale serve --bg --set-path /demo 8771, permintaan ke /demo/apa sampai ke aplikasi sebagai apa?",
+      opts: ["/demo/apa", "/apa", "/", "/8771/apa"],
+      a: 1, why: "Prefix /demo dibuang sebelum diteruskan. Karena itu aplikasi yang membangun URL sendiri (root_url, basePath) tetap perlu dikonfigurasi untuk prefix tersebut." },
+    { q: "Kamu mengirim file ke server yang dipasangi tag (tag:server). Hasilnya?",
+      opts: ["Berhasil, hanya lewat DERP", "Berhasil kalau policy mengizinkan", "Gagal — Taildrop tidak berlaku untuk node ber-tag", "Berhasil, tapi harus disetujui admin"],
+      a: 2, why: "Taildrop tidak bisa ke atau dari node ber-tag, dan aturan policy tidak mengubah itu. Untuk server, pakailah rsync atau serve." },
+    { q: "Di macOS tanpa aplikasi Tailscale.app, HP bilang 'terkirim' tetapi ~/Downloads kosong. Kenapa?",
+      opts: ["File masih tersimpan di DERP", "File menunggu di inbox sampai ada yang menjalankan tailscale file get", "Policy memblokir Taildrop", "Taildrop memerlukan port 22"],
+      a: 1, why: "Penaruhan otomatis di Downloads adalah perilaku aplikasi GUI macOS. Dengan daemon CLI, file tertahan di inbox sampai ditarik — atau sampai ada proses file get --loop yang menjaganya." },
+    { q: "Apa yang membuat Tailscale SSH berbeda dari OpenSSH biasa?",
+      opts: ["Enkripsinya diganti WireGuard", "Izin masuk ditentukan identitas tailnet dan policy, bukan authorized_keys", "Port-nya 2222", "Hanya untuk user root"],
+      a: 1, why: "Tailscale SSH memeriksa policy tailnet, bukan ~/.ssh/authorized_keys. Aturan 'siapa boleh masuk sebagai user apa' jadi ada di satu tempat, bukan di tiap mesin." }
+  ];
+  var quizEl = $("#quiz"), score = 0, answered = 0;
+  QUIZ.forEach(function (item, qi) {
+    var block = document.createElement("div");
+    block.style.margin = "0 0 26px";
+    var h = document.createElement("p");
+    h.style.cssText = "font-size:15px;margin:0 0 10px;max-width:70ch";
+    h.innerHTML = '<span class="mono" style="color:var(--accent)">' + (qi + 1) + '.</span> ' + item.q;
+    block.appendChild(h);
+    var fb = document.createElement("p");
+    fb.className = "feedback";
+    fb.setAttribute("role", "status");
+    fb.setAttribute("aria-live", "polite");
+    fb.style.display = "none";
+    item.opts.forEach(function (o, oi) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "quiz-opt";
+      btn.textContent = o;
+      btn.addEventListener("click", function () {
+        if (item.done) return;
+        item.done = true;
+        answered++;
+        var ok = oi === item.a;
+        if (ok) score++;
+        btn.classList.add(ok ? "correct" : "wrong");
+        if (!ok) block.querySelectorAll(".quiz-opt")[item.a].classList.add("correct");
+        block.querySelectorAll(".quiz-opt").forEach(function (x) { x.disabled = true; });
+        fb.style.display = "block";
+        fb.textContent = (ok ? "Tepat. " : "Belum tepat. ") + item.why;
+        var el = $("#quizScore");
+        el.textContent = "Terjawab " + answered + "/" + QUIZ.length + " · benar " + score +
+          (answered === QUIZ.length ? (score === QUIZ.length ? " — semua tepat." : score >= 8 ? " — pemahaman dasarmu sudah kuat." : " — baca ulang bagian NAT dan ACL, di situ letak kejutannya.") : "");
+      });
+      block.appendChild(btn);
+    });
+    block.appendChild(fb);
+    quizEl.appendChild(block);
+  });
+
+  /* ---------- 9. pembuat perintah serve ---------- */
+  var serveKind = "port";
+  function buildServe() {
+    var scope = $("#serveScope").value;
+    var base = scope === "funnel" ? "tailscale funnel" : "tailscale serve";
+    var path = ($("#servePath").value || "/").trim();
+    if (path.charAt(0) !== "/") path = "/" + path;
+    var port = (($("#servePort").value || "").replace(/[^0-9]/g, "")) || "3000";
+    var folder = ($("#serveFolder").value || "/srv/www/site").trim();
+    var setPath = path === "/" ? "" : " --set-path " + path;
+    var cmd, target, note;
+
+    if (serveKind === "port") {
+      cmd = base + " --bg" + setPath + " " + port;
+      target = "http://127.0.0.1:" + port;
+      note = "Aplikasimu cukup mendengarkan di 127.0.0.1:" + port + ". Tailscale yang mengurus sertifikat HTTPS lalu meneruskan ke port itu. Tidak ada port yang dibuka di router.";
+    } else if (serveKind === "folder") {
+      cmd = "sudo " + base + " --bg" + setPath + " " + folder;
+      target = folder;
+      note = "Menyajikan file dari disk butuh root karena prosesnya membaca file lokal. Kalau CLI berjalan sebagai user biasa, perintahnya menolak: \u201cmust be root to serve a path\u201d.";
+    } else {
+      cmd = base + " --bg" + setPath + " unix:/tmp/app.sock";
+      target = "unix:/tmp/app.sock";
+      note = "Untuk aplikasi yang mendengarkan di Unix domain socket, bukan TCP — misalnya reverse proxy lokal. Socket path juga butuh root.";
+    }
+
+    if (scope === "funnel") {
+      note += " Mode ini membuka target ke internet publik: pastikan aplikasinya memang layak publik, dan Funnel sudah diaktifkan untuk tailnet-mu.";
+    }
+
+    $("#serveCmd").textContent =
+      "$ " + cmd + "\n" +
+      "\u21b3 https://laptop.tailxxxx.ts.net" + path + "  \u2192  " + target;
+    $("#serveNote").textContent = note;
+  }
+  $$(".sim [data-serve]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      serveKind = b.dataset.serve;
+      $$(".sim [data-serve]").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      $("#servePort").disabled = serveKind !== "port";
+      $("#serveFolder").disabled = serveKind !== "folder";
+      buildServe();
+    });
+  });
+  ["#servePort", "#servePath", "#serveFolder"].forEach(function (s) {
+    $(s).addEventListener("input", buildServe);
+  });
+  $("#serveScope").addEventListener("change", buildServe);
+  $("#serveCopy").addEventListener("click", function () {
+    var btn = this;
+    var text = $("#serveCmd").textContent.split("\n")[0].replace(/^\$ /, "");
+    function done() { btn.textContent = "Tersalin \u2713"; setTimeout(function () { btn.textContent = "Salin perintah"; }, 1500); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () {});
+    }
+  });
+  $("#serveFolder").disabled = true;
+  buildServe();
+
+  /* ---------- 10. cara kirim file ---------- */
+  var FILE_CASES = {
+    taildrop: {
+      cmd: "tailscale file cp laporan.pdf poco-m4-pro:",
+      note: "Titik dua di akhir wajib — itu yang membedakan nama perangkat dari nama file. Di HP, Taildrop muncul sebagai notifikasi; setelah dibuka, file tersimpan di aplikasi Files. Sisi penerima bisa menarik lewat CLI: sudo tailscale file get . (Linux) atau tailscale file get ~/Downloads."
+    },
+    rsync: {
+      cmd: "rsync -avzP ~/arsip/ server-homelab:~/arsip/",
+      note: "-a menjaga struktur dan izin file, -z mengompres (membantu untuk teks, tidak untuk video/zip), -P memberi progress dan bisa dilanjutkan kalau putus. Perhatikan garis miring di akhir path sumber: dengan / isi foldernya yang disalin, tanpa / foldernya."
+    },
+    http: {
+      cmd: "python3 -m http.server 8000 --directory ~/pulang\ntailscale serve --bg 8000",
+      note: "Lalu buka https://laptop.tailxxxx.ts.net/ dari perangkat mana pun di tailnet — penerima cukup punya browser. Matikan setelah selesai: tailscale serve --https=443 off. Untuk file pribadi, pakai serve, bukan funnel."
+    },
+    sync: {
+      cmd: "syncthing            # di kedua node\n# Settings → Connections → bind ke 100.x.x.x (opsional)",
+      note: "Dua folder akan mengejar kekurangan masing-masing terus-menerus, termasuk setelah kamu offline. Membatasi bind ke alamat 100.x membuat pertukaran datanya tidak pernah keluar dari tailnet."
+    },
+    smb: {
+      cmd: "tailscale up --advertise-routes=192.168.1.0/24   # di salah satu mesin LAN\n# setujui rutenya di admin console, lalu dari Mac:\nsmb://192.168.1.10/share",
+      note: "Komputer atau NAS yang tidak bisa dipasangi Tailscale tetap bisa diakses lewat subnet router. Setelah rutenya di-approve, alamat 192.168.1.x terasa seperti ada di jaringan yang sama — dari mana pun kamu berada."
+    }
+  };
+  function setFileCase(k) {
+    var c = FILE_CASES[k];
+    $("#fileCmd").textContent = "$ " + c.cmd;
+    $("#fileNote").textContent = c.note;
+  }
+  $$(".sim [data-file]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      $$(".sim [data-file]").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      setFileCase(b.dataset.file);
+    });
+  });
+  setFileCase("taildrop");
+
+  /* ---------- 11. tailscale ssh ---------- */
+  var SSH_CASES = {
+    ts: {
+      cmd: "sudo tailscale up --ssh          # di server\ntailscale ssh ubuntu@server-homelab   # dari laptop",
+      note: "Tanpa aturan ssh di policy, permintaan ini ditolak. Tambahkan blok ssh lebih dulu, dan ingat tujuan aturannya memakai tag atau nama perangkat — bukan dirimu sendiri."
+    },
+    check: {
+      cmd: "{\n  \"ssh\": [\n    {\n      \"action\": \"check\",\n      \"src\": [\"autogroup:member\"],\n      \"dst\": [\"tag:server\"],\n      \"users\": [\"root\"],\n      \"checkPeriod\": \"12h\"\n    }\n  ]\n}",
+      note: "check  membuat kamu diminta memverifikasi ulang identitas setelah periode tertentu. Aturan check selalu dievaluasi lebih dulu daripada accept, jadi baris accept untuk user yang sama tidak akan melompatinya. Nilai checkPeriod memakai satuan menit, jam, atau selalu."
+    },
+    open: {
+      cmd: "ssh ubuntu@server-homelab        # OpenSSH biasa, lewat alamat 100.x",
+      note: "Kalau kamu butuh agent forwarding, port forwarding rumit, atau konfigurasi sshd sendiri, pakai OpenSSH biasa — alamat Tailscale-nya bekerja seperti host biasa. Tailscale SSH dan sshd bisa hidup berdampingan di mesin yang sama."
+    }
+  };
+  function setSshCase(k) {
+    var c = SSH_CASES[k];
+    $("#sshCmd").textContent = "$ " + c.cmd;
+    $("#sshNote").textContent = c.note;
+  }
+  $$(".sim [data-ssh]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      $$(".sim [data-ssh]").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      setSshCase(b.dataset.ssh);
+    });
+  });
+  setSshCase("ts");
+
+  /* ---------- 12. diagnosa ---------- */
+  var DIAG_CASES = {
+    deny: {
+      cmd: "$ tailscale status | grep server-homelab\n$ tailscale ping -c 2 server-homelab\n$ tailscale whois 100.84.9.49",
+      note: "Kalau tailscale ping dijawab tapi aplikasimu tetap tidak bisa konek, hampir pasti policy: cocokkan src/dst/port-mu dengan aturan yang ada. Ingat evaluasi policy itu default-deny — yang tidak cocok ditolak. Kalau status menunjukkan host offline, masalahnya di sisi lain: Tailscale-nya mati atau key-nya kedaluwarsa."
+    },
+    relay: {
+      cmd: "$ tailscale netcheck\n$ tailscale ping -c 3 server-homelab",
+      note: "netcheck menyebut jenis NAT-mu (mis. hard NAT) dan apakah UDP jalan. Kalau ping selalu menjawab via DERP, jalur langsung tidak terbentuk: buka UDP 41641 di firewall, atau pasang peer relay di jaringan yang punya alamat publik. Enkripsinya tetap sama — yang berkurang hanya kecepatan dan RTT."
+    },
+    dns: {
+      cmd: "$ tailscale dns status\n$ ping server-homelab",
+      note: "MagicDNS diaktifkan di admin console (menu DNS). Setelah itu, perangkat perlu login ulang agar resolv.conf-nya diatur. Di Linux, kalau ada proses lain (systemd-resolved, NetworkManager) yang menimpa resolv.conf, tailscale dns status akan menunjukkan forwarder tidak diberlakukan."
+    },
+    route: {
+      cmd: "$ tailscale status | grep -i offer\n$ ip route get 192.168.1.10",
+      note: "Tiga syarat rute subnet: diiklankan di sisi router (--advertise-routes), disetujui di admin console, dan diterima di perangkat klien (--accept-routes). Kalau salah satu hilang, alamat 192.168.1.x tetap diteruskan ke gateway lokalmu — bukan lewat tailnet."
+    },
+    file: {
+      cmd: "$ tailscale file get ~/Downloads\n$ tailscale status | grep poco",
+      note: "File yang 'sudah terkirim' bisa saja masih menunggu di inbox, terutama di macOS dengan daemon CLI. Juga: node ber-tag tidak menerima Taildrop, dan kalau pengirimnya offline file tetap di sana. Di sisi penerima, tailscale file get --loop menyelesaikan masalah ini untuk seterusnya."
+    }
+  };
+  function setDiagCase(k) {
+    var c = DIAG_CASES[k];
+    $("#diagCmd").textContent = c.cmd;
+    $("#diagNote").textContent = c.note;
+  }
+  $$(".sim [data-diag]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      $$(".sim [data-diag]").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      setDiagCase(b.dataset.diag);
+    });
+  });
+  setDiagCase("deny");
+
+  /* ---------- tema terang / gelap ---------- */
+  (function () {
+    var btn = $("#themeBtn");
+    function apply(t) {
+      document.documentElement.dataset.theme = t;
+      btn.textContent = t === "light" ? "\u263E" : "\u2600\uFE0E";
+      btn.setAttribute("aria-label", t === "light" ? "Ganti ke tema gelap" : "Ganti ke tema terang");
+      btn.setAttribute("title", t === "light" ? "Tema gelap" : "Tema terang");
+    }
+    apply(document.documentElement.dataset.theme === "light" ? "light" : "dark");
+    btn.addEventListener("click", function () {
+      var next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+      apply(next);
+      try { localStorage.setItem("ts-theme", next); } catch (e) {}
+    });
+  })();
+
+  /* ---------- 10. toc aktif ---------- */
+  var links = $$("#toc a");
+  var sections = links.map(function (a) { return $(a.getAttribute("href")); });
+  if ("IntersectionObserver" in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        var idx = sections.indexOf(e.target);
+        links.forEach(function (a, i) { a.classList.toggle("active", i === idx); });
+      });
+    }, { rootMargin: "-45% 0px -50% 0px" });
+    sections.forEach(function (s) { if (s) io.observe(s); });
+  }
+})();
+</script>
+</body>
+</html>
